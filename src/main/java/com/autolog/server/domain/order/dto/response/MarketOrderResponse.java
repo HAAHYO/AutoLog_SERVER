@@ -36,8 +36,8 @@ public record MarketOrderResponse(
 				order.getSide(),
 				order.getStatus(),
 				currency,
-				order.getKrwAmount().setScale(CurrencyCode.KRW.getScale()),
-				order.getForeignAmount().setScale(currency.getScale()),
+				CurrencyCode.KRW.toScale(order.getKrwAmount()),
+				currency.toScale(order.getForeignAmount()),
 				order.getBaseRate(),
 				order.getAppliedRate(),
 				order.getSpreadRate(),
@@ -45,7 +45,7 @@ public record MarketOrderResponse(
 				order.getRateSource(),
 				order.getRateObservedAt(),
 				order.getExecutedAt(),
-				krwBalance.setScale(CurrencyCode.KRW.getScale()),
-				foreignBalance.setScale(currency.getScale()));
+				CurrencyCode.KRW.toScale(krwBalance),
+				currency.toScale(foreignBalance));
 	}
 }

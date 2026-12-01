@@ -3,6 +3,7 @@ package com.autolog.server.domain.order.service;
 import com.autolog.server.domain.account.entity.Account;
 import com.autolog.server.domain.account.entity.AccountType;
 import com.autolog.server.domain.account.repository.AccountRepository;
+import com.autolog.server.domain.account.service.AccountService;
 import com.autolog.server.domain.account.service.SystemAccountService;
 import com.autolog.server.domain.idempotency.service.IdempotencyService;
 import com.autolog.server.domain.ledger.service.LedgerService;
@@ -14,8 +15,6 @@ import com.autolog.server.domain.order.repository.FxOrderRepository;
 import com.autolog.server.domain.rate.service.CurrentRateProvider;
 import com.autolog.server.domain.rate.service.FxRateProperties;
 import com.autolog.server.domain.rate.service.RateQuote;
-import com.autolog.server.global.exception.BusinessException;
-import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -40,6 +39,7 @@ public class MarketOrderService {
 	private final MarketBuyCalculator marketBuyCalculator;
 	private final LedgerService ledgerService;
 	private final SystemAccountService systemAccountService;
+	private final AccountService accountService;
 	private final AccountRepository accountRepository;
 	private final FxOrderRepository fxOrderRepository;
 	private final Clock clock;
@@ -57,18 +57,7 @@ public class MarketOrderService {
 		RateQuote quote = rateProvider.getQuote(target);
 		MarketBuyCalculator.Result result = marketBuyCalculator.calculate(request.krwAmount(), quote, preferentialRate);
 
-		String txGroupId = UUID.randomUUID().toString();
-		TxGroup.Builder lines = TxGroup.builder(txGroupId)
-				.debit(krwAccountId, CurrencyCode.KRW, request.krwAmount(), result.appliedRate())
-				.credit(systemAccountService.getId(AccountType.SYSTEM_FX_POSITION, CurrencyCode.KRW), CurrencyCode.KRW,
-						result.positionKrw());
-		if (result.spreadKrw().signum() > 0) {
-			lines.credit(systemAccountService.getId(AccountType.SYSTEM_SPREAD_REVENUE, CurrencyCode.KRW), CurrencyCode.KRW,
-					result.spreadKrw());
-		}
-		lines.debit(systemAccountService.getId(AccountType.SYSTEM_FX_POSITION, target), target, result.foreignAmount())
-				.credit(foreignAccountId, target, result.foreignAmount(), result.appliedRate());
-		ledgerService.post(lines.build());
+		String txGroupId = postLedger(krwAccountId, foreignAccountId, target, request.krwAmount(), result);
 
 		// 주문 INSERT는 원장 전기(계좌 UPDATE) 뒤에 한다. fx_orders → accounts 외래키가 계좌 행에 공유 락을 거는데,
 		// UPDATE보다 먼저 걸리면 같은 사용자의 동시 매수끼리 MySQL 데드락이 난다(LedgerService.post와 같은 이유).
@@ -78,12 +67,28 @@ public class MarketOrderService {
 				quote.source(), quote.observedAt(), result.foreignAmount(), txGroupId), Instant.now(clock));
 		fxOrderRepository.saveAndFlush(order);
 
-		return MarketOrderResponse.of(order, balanceOf(krwAccountId), balanceOf(foreignAccountId));
+		return MarketOrderResponse.of(order, accountService.getBalance(krwAccountId),
+				accountService.getBalance(foreignAccountId));
 	}
 
-	private BigDecimal balanceOf(Long accountId) {
-		return accountRepository.findById(accountId)
-				.map(Account::getBalance)
-				.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
+	/**
+	 * 원장 모델 B 전기. 스프레드 수익이 0이면 그 라인은 빼서 4줄이 된다.
+	 *
+	 * @return 전기한 txGroupId
+	 */
+	private String postLedger(Long krwAccountId, Long foreignAccountId, CurrencyCode target, BigDecimal krwAmount,
+			MarketBuyCalculator.Result result) {
+		String txGroupId = UUID.randomUUID().toString();
+		TxGroup.Builder lines = TxGroup.builder(txGroupId)
+				.debit(krwAccountId, CurrencyCode.KRW, krwAmount, result.appliedRate())
+				.credit(systemAccountService.getId(AccountType.SYSTEM_FX_POSITION, CurrencyCode.KRW), CurrencyCode.KRW,
+						result.positionKrw());
+		if (result.spreadKrw().signum() > 0) {
+			lines.credit(systemAccountService.getId(AccountType.SYSTEM_SPREAD_REVENUE, CurrencyCode.KRW), CurrencyCode.KRW,
+					result.spreadKrw());
+		}
+		lines.debit(systemAccountService.getId(AccountType.SYSTEM_FX_POSITION, target), target, result.foreignAmount())
+				.credit(foreignAccountId, target, result.foreignAmount(), result.appliedRate());
+		return ledgerService.post(lines.build());
 	}
 }

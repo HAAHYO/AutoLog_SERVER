@@ -4,6 +4,7 @@ import com.autolog.server.domain.order.dto.request.MarketBuyRequest;
 import com.autolog.server.domain.order.dto.response.MarketOrderResponse;
 import com.autolog.server.domain.order.facade.MarketOrderFacade;
 import com.autolog.server.global.web.CurrentUserId;
+import com.autolog.server.global.web.RequestHeaders;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,7 +25,7 @@ public class OrderController {
 	/** 시장가 매수 (즉시 환전, KRW → 외화). */
 	@PostMapping("/market")
 	public ResponseEntity<MarketOrderResponse> marketBuy(@CurrentUserId Long userId,
-			@RequestHeader("Idempotency-Key") String idempotencyKey,
+			@RequestHeader(RequestHeaders.IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody MarketBuyRequest request) {
 		return ResponseEntity.status(HttpStatus.CREATED).body(marketOrderFacade.buy(userId, idempotencyKey, request));
 	}
