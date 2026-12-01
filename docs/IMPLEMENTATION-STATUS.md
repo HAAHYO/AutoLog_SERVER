@@ -1,54 +1,56 @@
 # 구현 현황 — 스펙 vs 코드
 
-> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-11-25 (충전·즉시 환전·멱등성)
+> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-12-01 (시세 스트리밍)
 
 ## 현재 있는 것
 
 | 항목 | 위치 | 비고 |
 |------|------|------|
 | Spring Boot 4.2.0 / Java 17 프로젝트 | `build.gradle` | Web MVC, JPA, Validation, Actuator, Lombok — 4.2 유지로 결정 (Q1) |
-| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2 |
+| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2. `no-infra`는 Redis·Kafka 없이 고정 시세로 실행 (`local,no-infra`) |
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 74개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`, Testcontainers) | MySQL 통합 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 91개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), 시세 파이프라인 통합(`RateStreamingIntegrationTest`, Redis·Kafka) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
-| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x — 연동 코드는 아직 없음 |
+| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x(+ `testcontainers-redis`) — Redis·Kafka는 시세 스트리밍에서 사용, Redisson·QueryDSL 매칭은 아직 |
 | 하네스 | `AGENTS.md`, `CLAUDE.md`, `.claude/` | |
 | 도메인 패키지 | `domain/{rate,account,ledger,order,idempotency}` | 기능별 패키지 구조 |
 | 사용자 식별 (임시) | `global/web/CurrentUserId` | 인증(Q8) 전까지 `X-User-Id` 헤더 |
 | 금액 JSON 직렬화 | `global/config/JacksonConfig` | `BigDecimal` → plain string (#13) |
+| 시세 스트리밍 | `domain/rate/{messaging,cache,scheduler}`, `global/config/{KafkaTopics,RedisKeys,KafkaTopicConfig,SchedulingConfig}` | Mock Market → `fx-rate-topic`(키 = 통화) → 인스턴스별 컨슈머 그룹 → Redis `fx:rate:{CUR}` + SSE. 단일 인스턴스 전제(`@Scheduled`) |
 
 ## API
 
-모든 API는 `X-User-Id` 헤더가 필요합니다(인증 전 임시). 금액과 환율은 JSON 문자열입니다.
+시세 스트림을 뺀 모든 API는 `X-User-Id` 헤더가 필요합니다(인증 전 임시). 금액과 환율은 JSON 문자열입니다.
 
 | Method | Path | 설명 | 헤더 | 성공 |
 |--------|------|------|------|------|
 | GET | `/api/v1/accounts` | 내 계좌 목록과 잔액 | X-User-Id | 200 |
 | POST | `/api/v1/accounts/deposits` | 모의 충전 (KRW) `{"amount":"50000"}` | X-User-Id, Idempotency-Key | 201 |
 | POST | `/api/v1/orders/market` | 시장가 매수 `{"targetCurrency":"USD","krwAmount":"136500"}` | X-User-Id, Idempotency-Key | 201 |
+| GET | `/api/v1/rates/stream` | 실시간 시세 SSE. 연결 직후 `:connected` 주석과 통화별 현재 시세, 이후 틱마다 `event: rate` + `{"currency","baseRate","observedAt","source"}`, 15초마다 heartbeat 주석 | — | 200 (`text/event-stream`) |
 
-주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음)
+주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가)
 
 ## 기능 현황 (PRODUCT.md의 MVP 4단계)
 
 | 단계 | 기능 | 상태 | 막는 것 |
 |------|------|------|---------|
-| 0 | 인프라: Docker Compose (MySQL, Redis, Kafka) | 미구현 | 없음 |
-| 0 | 의존성: QueryDSL, Redisson, Spring Kafka, Testcontainers | 미구현 | Boot 4 호환 버전 확인 |
+| 0 | 인프라: Docker Compose (MySQL, Redis, Kafka) | **구현** (`docker-compose.yml`) | — |
+| 0 | 의존성: QueryDSL, Redisson, Spring Kafka, Testcontainers | **구현** (`build.gradle`) | — |
 | ① | `CurrencyCode` (KRW, USD, JPY, EUR) | **구현** (`global/money`, JPY 100엔당) | — |
-| ① | Mock Market 제너레이터 | 미구현 | 없음 |
+| ① | Mock Market 제너레이터 | **구현** (`MockMarket`, 시드 고정 가능, 시작 시세 ±5%) | — |
 | ① | 외부 환율 API Collector | 미구현 | API 선정 |
-| ① | `fx-rate-topic` 발행/구독 → Redis 최신 시세 | 미구현 | Kafka, Redis |
-| ① | SSE 시세 스트림 | 미구현 | ① 시세 구독 |
+| ① | `fx-rate-topic` 발행/구독 → Redis 최신 시세 | **구현** (과거 틱은 Lua로 원자적으로 버림) | — |
+| ① | SSE 시세 스트림 | **구현** (`GET /api/v1/rates/stream`) | — |
 | ② | `accounts` (다통화 지갑, `@Version`) | **구현** (조회 API, 첫 사용 시 자동 개설, 시스템 계좌 시드) | — |
 | ② | `ledger_entries` (tx_group, 통화별 균형 검증, balance_after) + 시스템 계정 | **구현** (`TxGroup`, `LedgerService.post`, 헤더 `ledger_tx_groups`) | 시스템 계좌 시드는 `feat/exchange` |
 | ② | 적용환율 계산 (스프레드, 우대율) | **구현** (`AppliedRateCalculator`, `FxRoundingPolicy`) | — |
 | ② | 충전 (모의) | **구현** (`POST /api/v1/accounts/deposits`, KRW만) | — |
-| ② | 즉시 환전 (MARKET) | **구현** (`POST /api/v1/orders/market`, 매수만. 시세는 설정값) | 매도는 Q7 |
+| ② | 즉시 환전 (MARKET) | **구현** (`POST /api/v1/orders/market`, 매수만. 시세는 Redis 최신 시세, 10초 신선도 검사 — Q11) | 매도는 Q7 |
 | ③ | 지정가 주문 등록 / 조회 (`fx_orders`) | 미구현 | Q3 분할, Q5 취소·만료 |
 | ③ | ZSet 매칭 엔진 → `fx-order-matched` | 미구현 | Redis, Kafka, ① 시세 |
 | ③ | 체결 컨슈머 | 미구현 | ②, ③, ④ 락 |

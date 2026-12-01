@@ -34,8 +34,8 @@
 |------|------|-----------|
 | Backend | Java 17+, Spring Boot, Spring Data JPA, QueryDSL | Boot 4.2.0 + JPA 세팅 완료 (**4.2 유지로 결정**, Q1), QueryDSL 미도입 |
 | DB | MySQL 8.0 (원장, 주문) | 로컬 설정 완료 |
-| Cache / Lock / Matching | Redis (최신 시세, Redisson 분산 락, ZSet 매칭) | 미도입 |
-| Message Broker | Apache Kafka (시세 스트리밍, 체결 이벤트, DLQ) | 미도입 |
+| Cache / Lock / Matching | Redis (최신 시세, Redisson 분산 락, ZSet 매칭) | 최신 시세 구현, 락·ZSet 미구현 |
+| Message Broker | Apache Kafka (시세 스트리밍, 체결 이벤트, DLQ) | 시세 스트리밍(`fx-rate-topic`) 구현, 체결 이벤트·DLQ 미구현 |
 | Frontend | React 또는 Next.js + TailwindCSS + Lightweight Charts | 이 저장소 범위 밖 (백엔드는 SSE 제공) |
 | Infra / Test | Docker Compose, k6 (부하·동시성), Prometheus & Grafana (선택) | 미도입 |
 
@@ -122,6 +122,7 @@
 | 1 | Spring Boot 버전 (기획 3.x vs 현재 4.2.0) | **Boot 4.2 유지**. QueryDSL, Redisson, Spring Kafka 등은 Boot 4 / Hibernate 7 / Jakarta EE 11과 호환되는 버전을 골라 추가함 | 2026-11-25 |
 | 2 | 원장 모델의 엄격도 (A 사용자 계좌 쌍 / B 시스템 계정 포함) | **B**: 시스템 계정(FX 포지션, 스프레드 수익)을 두고 tx_group 안에서 통화별 차변 = 대변 | 2026-11-25 |
 | 4 | 스프레드·우대율 공식, 반올림 방향 | 기획안 공식(살 때 = 기준율 + 기준율×스프레드율×(1−우대율), 팔 때 = 기준율 − 같은 값). 고객이 받는 금액 내림, 내는 금액 올림. 고객 등급의 저장 위치는 인증(Q8) 때 결정 | 2026-11-25 |
+| 11 | 환율 신선도 기준 | 관측 시각이 **10초**를 넘은 시세는 체결에 쓰지 않음(503 `R002`). 설정 `fx.rate.max-age` | 2026-12-01 |
 
 ## 미결정 질문
 
@@ -136,4 +137,3 @@
 | 8 | **인증 방식** (이메일 + JWT? 소셜?) | user, Spring Security |
 | 9 | **충전**: KRW 입금은 모의(관리자/테스트 API)로 할지 | 외부 청산 계정 |
 | 10 | **멱등성 키의 범위와 TTL**: 사용자별로 유일하게 할지 전역으로 할지, 보관 기간 | idempotency_keys |
-| 11 | **환율 신선도 기준**: 몇 초 지난 시세를 체결에 쓰지 않을지 | 매칭 엔진 |

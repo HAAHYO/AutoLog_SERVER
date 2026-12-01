@@ -155,7 +155,7 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 
 | 키 | 타입 | 내용 |
 |----|------|------|
-| `fx:rate:{CUR}` | String / Hash | 최신 기준율, observedAt, source |
+| `fx:rate:{CUR}` | Hash (구현됨) | `baseRate`(문자열), `observedAtMicros`(에포크 마이크로초), `source`. 저장된 관측 시각보다 과거이거나 같은 틱은 Lua 스크립트로 원자적으로 버림 (`LatestRateCache`) |
 | `fx:orders:buy:{CUR}` | ZSet | member = orderId(또는 trancheId), score = target_rate. **매수 조건: 현재환율 ≤ target** → `ZRANGEBYSCORE key {현재환율} +inf` |
 | `fx:orders:sell:{CUR}` | ZSet | **매도 조건: 현재환율 ≥ target** → `ZRANGEBYSCORE key -inf {현재환율}` (Q7) |
 | `lock:account:{accountId}` | Redisson lock | 계좌 단위 분산 락 |
