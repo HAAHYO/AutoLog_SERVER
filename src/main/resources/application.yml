@@ -8,6 +8,21 @@ spring:
       # Redis는 RedisTemplate(최신 시세, ZSet)으로만 쓴다. 켜 두면 JPA 리포지토리까지 Redis 후보로 스캔한다.
       repositories:
         enabled: false
+      # 체결(트랜잭션 안)과 SSE 구독이 Redis 응답을 기다리는 상한. 기본값(60초)이면 Redis가 멈췄을 때 DB 커넥션을 오래 붙잡는다.
+      timeout: 1s
+      connect-timeout: 1s
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # 브로커가 없을 때 send()가 메타데이터를 기다리며 스케줄러 스레드를 오래 막지 않게 한다 (기본 60초)
+        max.block.ms: 5000
+  task:
+    scheduling:
+      pool:
+        # Mock Market(Kafka send가 막힐 수 있음)과 SSE heartbeat가 서로를 밀지 않게 한다 (기본 1)
+        size: 2
   jpa:
     open-in-view: false
     properties:
@@ -26,14 +41,14 @@ management:
     web:
       exposure:
         include: health, info
-  health:
-    redis:
-      # Redis를 쓰는 코드가 생기기 전까지(feat/rate-streaming) 끈다. 켜 두면 Redis가 없을 때 health 전체가 DOWN.
-      enabled: false
 
-# 시세 스트리밍(feat/rate-streaming) 전까지 쓰는 고정 시세. 기준율은 통화의 고시 단위당 원화(JPY는 100엔당).
 fx:
   rate:
+    # redis: 스트리밍된 최신 시세로 체결 / configured: 아래 base-rates 고정 시세 (테스트, no-infra 프로필)
+    provider: redis
+    # 체결에 쓸 수 있는 시세의 최대 나이 (PRODUCT Q11)
+    max-age: PT10S
+    # 고정 시세이자 Mock Market의 시작 시세. 기준율은 통화의 고시 단위당 원화(JPY는 100엔당).
     base-rates:
       USD: "1350.00"
       JPY: "905.12"
@@ -43,3 +58,12 @@ fx:
       JPY: "0.0175"
       EUR: "0.0199"
     default-preferential-rate: "0"
+  mock-market:
+    enabled: true
+    interval: PT1S
+    # seed: 42  # 고정하면 같은 시세 흐름이 재현된다
+    volatility: "0.0005"
+    max-deviation: "0.05"
+  sse:
+    timeout: PT30M
+    heartbeat-interval: PT15S

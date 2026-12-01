@@ -3,8 +3,8 @@ package com.autolog.server.domain.rate.service;
 import com.autolog.server.global.money.CurrencyCode;
 
 /**
- * 현재 시세 조회. 지금은 설정값 구현({@link ConfiguredRateProvider})만 있고,
- * 시세 스트리밍(feat/rate-streaming)에서 Redis 최신 시세 구현으로 바꾼다.
+ * 현재 시세 조회. {@code fx.rate.provider}로 구현을 고른다:
+ * {@link RedisRateProvider}(기본, 스트리밍된 최신 시세) 또는 {@link ConfiguredRateProvider}(고정 시세).
  */
 public interface CurrentRateProvider {
 
