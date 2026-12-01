@@ -9,7 +9,10 @@ import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -41,6 +44,23 @@ public class AccountService {
 	public Long getOrOpenUserAccountId(Long userId, CurrencyCode currency) {
 		return findUserAccountId(userId, currency)
 				.orElseGet(() -> openOrFind(userId, currency));
+	}
+
+	/**
+	 * 여러 통화의 사용자 계좌 id를 한 번에 돌려주고, 없는 통화만 개설한다.
+	 * 계좌가 모두 있으면 조회 한 번으로 끝난다. 트랜잭션 조건은 {@link #getOrOpenUserAccountId}와 같다.
+	 */
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public Map<CurrencyCode, Long> getOrOpenUserAccountIds(Long userId, Set<CurrencyCode> currencies) {
+		Map<CurrencyCode, Long> ids = new EnumMap<>(CurrencyCode.class);
+		accountRepository.findAllByUserIdAndTypeAndCurrencyInOrderByIdAsc(userId, AccountType.USER, currencies)
+				.forEach(account -> ids.put(account.getCurrency(), account.getId()));
+		for (CurrencyCode currency : currencies) {
+			if (!ids.containsKey(currency)) {
+				ids.put(currency, openOrFind(userId, currency));
+			}
+		}
+		return ids;
 	}
 
 	/**
