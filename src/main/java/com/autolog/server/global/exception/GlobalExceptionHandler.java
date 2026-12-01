@@ -6,6 +6,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -40,7 +41,7 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<ErrorResponse> handleValidationException(MethodArgumentNotValidException e) {
-		return respond(ErrorCode.INVALID_INPUT, ErrorResponse.of(ErrorCode.INVALID_INPUT, e.getBindingResult()));
+		return respond(ErrorCode.INVALID_INPUT, e.getBindingResult());
 	}
 
 	/** 필수 헤더 누락. Idempotency-Key는 전용 코드로 구분한다. */
@@ -75,14 +76,14 @@ public class GlobalExceptionHandler {
 	}
 
 	private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode) {
-		return respond(errorCode, ErrorResponse.of(errorCode));
+		return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode));
 	}
 
 	private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, String message) {
-		return respond(errorCode, ErrorResponse.of(errorCode, message));
+		return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode, message));
 	}
 
-	private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, ErrorResponse body) {
-		return ResponseEntity.status(errorCode.getStatus()).body(body);
+	private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, BindingResult bindingResult) {
+		return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode, bindingResult));
 	}
 }

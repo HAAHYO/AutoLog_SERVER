@@ -43,7 +43,13 @@ public class AccountService {
 				.orElseGet(() -> openOrFind(userId, currency));
 	}
 
-	/** 계좌의 현재 잔액(캐시). 호출한 쪽 트랜잭션에서 방금 바뀐 값을 읽는다. */
+	/**
+	 * 계좌의 현재 잔액(캐시).
+	 *
+	 * <p>원장 전기 직후의 잔액을 응답에 담으려면 <b>전기한 트랜잭션 안에서</b> 호출해야 한다.
+	 * 같은 영속성 컨텍스트의 계좌 엔티티를 읽기 때문에 방금 반영한 값이 보인다.
+	 * 트랜잭션 밖에서 부르거나 전기가 벌크 UPDATE·별도 트랜잭션으로 바뀌면 이 전제가 깨진다.
+	 */
 	public BigDecimal getBalance(Long accountId) {
 		return accountRepository.findById(accountId)
 				.map(Account::getBalance)

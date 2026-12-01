@@ -29,7 +29,7 @@ public class CurrentUserIdArgumentResolver implements HandlerMethodArgumentResol
 	}
 
 	private static long parse(String raw) {
-		if (raw == null) {
+		if (raw == null || raw.isBlank()) {
 			throw new BusinessException(ErrorCode.USER_ID_HEADER_INVALID);
 		}
 		try {
