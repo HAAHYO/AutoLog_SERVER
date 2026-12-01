@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.autolog.server.domain.account.entity.Account;
 import com.autolog.server.domain.account.entity.AccountType;
+import com.autolog.server.domain.account.entity.QAccount;
 import com.autolog.server.global.config.ClockConfig;
 import com.autolog.server.global.config.JpaAuditingConfig;
 import com.autolog.server.global.money.CurrencyCode;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.EntityManager;
 import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +26,9 @@ class AccountRepositoryTest {
 
 	@Autowired
 	private AccountRepository accountRepository;
+
+	@Autowired
+	private EntityManager entityManager;
 
 	@Test
 	void 같은_종류와_통화의_시스템_계좌는_두_개_만들_수_없다() {
@@ -72,5 +78,20 @@ class AccountRepositoryTest {
 				1L, AccountType.USER, EnumSet.of(CurrencyCode.KRW, CurrencyCode.USD, CurrencyCode.EUR)))
 				.extracting(Account::getId)
 				.containsExactly(krw.getId(), usd.getId());
+	}
+
+	/** QueryDSL(OpenFeign 포크)이 Hibernate 7에서 동작하는지 확인한다. */
+	@Test
+	void QueryDSL로_사용자_계좌를_조회한다() {
+		Account usd = accountRepository.saveAndFlush(Account.openUserAccount(1L, CurrencyCode.USD));
+		accountRepository.saveAndFlush(Account.openUserAccount(2L, CurrencyCode.USD));
+
+		QAccount account = QAccount.account;
+		assertThat(new JPAQueryFactory(entityManager)
+				.selectFrom(account)
+				.where(account.userId.eq(1L), account.currency.eq(CurrencyCode.USD))
+				.fetch())
+				.extracting(Account::getId)
+				.containsExactly(usd.getId());
 	}
 }

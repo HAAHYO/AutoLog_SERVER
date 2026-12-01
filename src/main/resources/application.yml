@@ -3,6 +3,11 @@ spring:
     name: autolog-server
   profiles:
     default: local
+  data:
+    redis:
+      # Redis는 RedisTemplate(최신 시세, ZSet)으로만 쓴다. 켜 두면 JPA 리포지토리까지 Redis 후보로 스캔한다.
+      repositories:
+        enabled: false
   jpa:
     open-in-view: false
     properties:
