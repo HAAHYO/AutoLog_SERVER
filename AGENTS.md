@@ -27,9 +27,15 @@
 | Spring Boot | 4.2.0 (Web MVC, Data JPA, Validation, Actuator) |
 | DB | MySQL 8 (local) / H2 MySQL 모드 (test) |
 | 빌드 | Gradle Groovy DSL, `./gradlew` |
+| 비동기·캐시 | Spring Data Redis, Spring Kafka (Boot 관리 버전), Redisson 코어 4.8.0 (분산 락) |
+| 쿼리 | QueryDSL 7.8 (`io.github.openfeign.querydsl` 포크) |
+| 테스트 | Testcontainers 2.x (MySQL, Kafka) — Docker가 없으면 해당 테스트는 건너뜀 |
+| 로컬 인프라 | `docker-compose.yml` (MySQL 8, Redis 7.4, Kafka 4.1 KRaft) |
 | 기타 | Lombok, DevTools |
 
-**도입 예정이지만 아직 없는 것**: QueryDSL, Redis + Redisson, Apache Kafka(Spring Kafka), Docker Compose, Testcontainers, k6, (선택) Prometheus/Grafana
+**도입 예정이지만 아직 없는 것**: k6, (선택) Prometheus/Grafana
+
+> **의존성은 있지만 아직 쓰는 코드가 없는 것 (2026-12-01, `chore/infra`)**: Redis·Kafka·Redisson 연동 코드와 `RedissonClient`·`JPAQueryFactory` 빈은 처음 쓰는 브랜치(`feat/rate-streaming`, `feat/limit-order`)에서 만듭니다. `redisson-spring-boot-starter`는 Boot 4.1용이라 쓰지 않고 코어만 넣었습니다. Redis가 없으면 `/actuator/health`가 DOWN(503)으로 나옵니다.
 
 **계획에 없는 것**: Spring Security/JWT(인증 방식 미결정), Swagger, Flyway
 

@@ -11,9 +11,11 @@
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 65개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산), `@DataJpaTest`(원장, 계좌 유니크), API 통합(`ExchangeApiTest`) | 통합 테스트는 H2 기준 |
+| 테스트 | 74개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`, Testcontainers) | MySQL 통합 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
-| CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build` |
+| CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
+| 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
+| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x — 연동 코드는 아직 없음 |
 | 하네스 | `AGENTS.md`, `CLAUDE.md`, `.claude/` | |
 | 도메인 패키지 | `domain/{rate,account,ledger,order,idempotency}` | 기능별 패키지 구조 |
 | 사용자 식별 (임시) | `global/web/CurrentUserId` | 인증(Q8) 전까지 `X-User-Id` 헤더 |
