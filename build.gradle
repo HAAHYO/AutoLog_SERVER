@@ -38,4 +38,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 테스트 JVM은 짧게 살다 끝나므로 C2 최적화 컴파일이 시간만 쓴다. C1까지만 써서 스프링 컨텍스트 부팅을 줄인다.
+	jvmArgs '-XX:TieredStopAtLevel=1'
 }
