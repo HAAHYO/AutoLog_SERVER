@@ -8,6 +8,9 @@ spring:
       # Redis는 RedisTemplate(최신 시세, ZSet)으로만 쓴다. 켜 두면 JPA 리포지토리까지 Redis 후보로 스캔한다.
       repositories:
         enabled: false
+      # 체결(트랜잭션 안)과 SSE 구독이 Redis 응답을 기다리는 상한. 기본값(60초)이면 Redis가 멈췄을 때 DB 커넥션을 오래 붙잡는다.
+      timeout: 1s
+      connect-timeout: 1s
   kafka:
     producer:
       acks: all
