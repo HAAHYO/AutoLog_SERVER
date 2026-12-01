@@ -22,7 +22,7 @@
 | id | BIGINT PK | |
 | user_id | BIGINT NULL | 시스템 계좌면 NULL |
 | owner_key | VARCHAR(40) | `USER:<userId>` 또는 `SYSTEM`. 유니크 제약용 (NULL 문제 회피) |
-| currency | VARCHAR(3) | `CurrencyCode` enum: KRW, USD, JPY, EUR |
+| currency | ENUM (MySQL, Hibernate 기본) | `CurrencyCode` enum: KRW, USD, JPY, EUR. `EnumType.STRING` |
 | balance | DECIMAL(19,4) | 원장 잔액의 **캐시**. 진실의 원천은 ledger_entries |
 | version | BIGINT | `@Version` 낙관적 락 |
 | type | VARCHAR(30) | USER / SYSTEM_FX_POSITION / SYSTEM_SPREAD_REVENUE / SYSTEM_EXTERNAL_CLEARING(충전·출금) |
@@ -48,7 +48,7 @@
 | id | BIGINT PK | |
 | tx_group_id | VARCHAR(36) | 경제적 사건 하나 = 그룹 하나. 호출부가 정함(예: UUID, `order:{id}:execute`) |
 | account_id | BIGINT | |
-| currency | VARCHAR(3) | 원안에 없던 컬럼(추가함). accounts를 조인하지 않고도 통화별 합계와 대사를 할 수 있음 |
+| currency | ENUM | 원안에 없던 컬럼(추가함). accounts를 조인하지 않고도 통화별 합계와 대사를 할 수 있음 |
 | entry_type | VARCHAR(6) | DEBIT / CREDIT |
 | amount | DECIMAL(19,4) | 항상 > 0 |
 | balance_after | DECIMAL(19,4) NULL | 이 엔트리를 반영한 뒤의 계좌 잔액. 시스템 계좌는 NULL |
@@ -105,7 +105,7 @@
 | account_id | BIGINT FK | 출금 계좌(매수면 KRW) |
 | order_type | VARCHAR(10) | MARKET / LIMIT |
 | side | VARCHAR(4) | BUY (SELL은 Q7 결정 후) |
-| target_currency | VARCHAR(3) | 원안에 없던 컬럼(추가함) |
+| target_currency | ENUM | 원안에 없던 컬럼(추가함) |
 | target_rate | DECIMAL(19,8) NULL | LIMIT만. MARKET은 NULL |
 | krw_amount | DECIMAL(19,4) | |
 | status | VARCHAR(20) | PENDING / COMPLETED / FAILED |

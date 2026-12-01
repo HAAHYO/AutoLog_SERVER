@@ -129,10 +129,11 @@ com.autolog.server
    | 데이터가 있는 테이블에 NOT NULL 컬럼 추가 | 실패하거나 기본값이 들어감 |
    | 필드 이름 변경 | 새 컬럼이 생기고 기존 컬럼은 버려짐 (데이터가 사라진 것처럼 보임) |
    | 타입·precision 변경, 필드 삭제 | 무시됨 |
+   | enum에 상수 추가 | MySQL에서는 `@Enumerated(STRING)` 컬럼이 네이티브 `enum(...)`으로 만들어지고 갱신되지 않음 → 새 값 INSERT 실패. `ALTER TABLE <표> MODIFY <컬럼> enum(<기존 값>, '<새 값>') NOT NULL` 필요 |
 
    이름 변경이나 타입 변경은 "완료"로 보고하지 말고, 필요한 수동 SQL을 정리해 사용자에게 알리세요.
 5. **목록 조회의 N+1** — 응답 DTO가 LAZY 연관을 읽는다면 리포지토리에서 `JOIN FETCH`나 `@EntityGraph`로 해결합니다. EAGER로 바꿔서 해결하면 안 됩니다.
-6. **H2와 MySQL의 차이** — 위 "검증" 절을 참고하세요.
+6. **H2와 MySQL의 차이** — 위 "검증" 절을 참고하세요. 예: 길이 없는 `@Lob String`은 MySQL에서 `tinytext`(255바이트)가 되어 H2에서는 통과하던 저장이 실패합니다. `@Lob`에는 `length`를 줍니다(65535 → `TEXT`).
 7. **Kafka와 Redis는 로컬에 없습니다** — 도입하기 전까지 관련 코드는 정적 검증만 가능합니다. 도입한 뒤에는 Docker Compose나 Testcontainers로 확인하고, 확인하지 못했다면 "Kafka/Redis 통합 미검증"으로 보고합니다.
 
 ## Git 워크플로 (개인 프로젝트용)

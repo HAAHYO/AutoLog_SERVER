@@ -18,7 +18,7 @@ description: "AutoLog의 금융 핵심 규칙 — BigDecimal 금액·환율 처�
 | 금액, 잔액 | `BigDecimal` | `DECIMAL(19, 4)` — `@Column(precision = 19, scale = 4)` (기획 원안) |
 | 환율 (기준율, 적용환율, 목표환율) | `BigDecimal` | `DECIMAL(19, 8)` (초안) |
 | 스프레드율, 우대율 | `BigDecimal` | `DECIMAL(7, 6)` (초안, 예: 0.017500, 0.800000) |
-| 통화 | `enum CurrencyCode` — KRW(0), USD(2), JPY(0), EUR(2) | `VARCHAR(3)` + `EnumType.STRING` |
+| 통화 | `enum CurrencyCode` — KRW(0), USD(2), JPY(0), EUR(2) | `EnumType.STRING` — MySQL에서는 Hibernate가 네이티브 `enum('EUR','JPY','KRW','USD')`로 만듦 (상수 추가 시 수동 ALTER, AGENTS 함정 4) |
 
 - `double`, `float`, `long`(최소 단위 정수)을 섞어 쓰지 않습니다. 이 프로젝트는 `BigDecimal`로 통일합니다.
 - `new BigDecimal(0.1)`은 금지입니다. `new BigDecimal("0.1")`이나 `BigDecimal.valueOf(0.1)`을 씁니다.
