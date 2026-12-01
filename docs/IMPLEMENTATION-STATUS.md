@@ -11,9 +11,11 @@
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 65개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산), `@DataJpaTest`(원장, 계좌 유니크), API 통합(`ExchangeApiTest`) | 통합 테스트는 H2 기준 |
+| 테스트 | 74개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`, Testcontainers) | MySQL 통합 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
-| CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build` |
+| CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
+| 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
+| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x — 연동 코드는 아직 없음 |
 | 하네스 | `AGENTS.md`, `CLAUDE.md`, `.claude/` | |
 | 도메인 패키지 | `domain/{rate,account,ledger,order,idempotency}` | 기능별 패키지 구조 |
 | 사용자 식별 (임시) | `global/web/CurrentUserId` | 인증(Q8) 전까지 `X-User-Id` 헤더 |
@@ -85,7 +87,7 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | `feat/ledger-core` | 0~2 | #5 | `BaseTimeEntity` → `Instant`, `CurrencyCode`, 적용환율 계산기, `accounts`, `ledger_entries`(모델 B, 시스템 계정), 균형·balance_after 검증, 대사 |
 | `feat/exchange` | 3~4 | #6 | 모의 충전, 즉시 환전(MARKET) API, `idempotency_keys` + `Idempotency-Key` |
 | `chore/infra` | 5 | #7 | Docker Compose(MySQL, Redis, Kafka), QueryDSL·Redisson·Spring Kafka·Testcontainers 의존성 |
-| `feat/rate-streaming` | 6 | #8 | Mock Market, `fx-rate-topic`, Redis 최신 시세, SSE |
+| `feat/rate-streaming` | 6 | #8 | Mock Market, `fx-rate-topic`, Redis 최신 시세, SSE. Redis를 쓰기 시작하면 `application.yml`의 `management.health.redis.enabled: false`를 지운다 |
 | `feat/limit-order` | 7~9 | #9 | 지정가 주문, ZSet 매칭, `fx-order-matched` 체결 컨슈머, 분산 락, DLQ·FAILED |
 | `test/load` | 10 | #10 | 동시성 통합 테스트, k6 |
 | `feat/external-collector` | 11 | — | 외부 환율 API Collector (한국수출입은행 등) |
@@ -99,7 +101,7 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 
 | # | 내용 | 영향 | 제안 |
 |---|------|------|------|
-| 1 (#11) | ~~`BaseTimeEntity`가 `LocalDateTime`을 사용~~ → **`Instant`로 변경 (2026-11-25)** | 감사 시각 | MySQL에서 실제 컬럼 타입(DATETIME(6) 여부)은 아직 미확인 — 첫 MySQL 실행 때 확인 |
+| 1 (#11) | ~~`BaseTimeEntity`가 `LocalDateTime`을 사용~~ → **`Instant`로 변경 (2026-11-25)** | 감사 시각 | **MySQL 8.0.44에서 확인 (2026-12-01)**: `DATETIME(6)`으로 생성되고 UTC로 저장됨 |
 | 2 | ~~Spring Boot 4.2.0 vs 기획의 3.x~~ → **4.2 유지로 결정 (2026-11-25)** | 의존성마다 Boot 4 호환 버전을 골라야 함 | 의존성을 추가할 때 문서로 호환성 확인 |
 | 3 (#12) | 마이그레이션 도구 없음 (`ddl-auto: update`) | 이름·타입 변경이 조용히 반영되지 않음 | 원장 스키마가 확정되면 Flyway 도입을 검토 |
 | 4 | 테스트가 `contextLoads()` 하나뿐 | 동작 검증 수단이 없음 | 1단계부터 순수 단위 테스트 작성 |

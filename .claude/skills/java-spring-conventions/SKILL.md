@@ -12,7 +12,7 @@ description: "AutoLog 서버의 Java/Spring Boot 코딩 컨벤션 전체 레퍼�
 - Lombok을 씁니다. 허용 범위는 아래에 따로 정리했습니다.
 - `spring.jpa.open-in-view: false`입니다.
 - `GlobalExceptionHandler`(`@RestControllerAdvice`)가 있으며, 처리하지 못한 예외는 모두 500이 됩니다.
-- **도입 예정이지만 아직 없는 것**: QueryDSL, Redis/Redisson, Spring Kafka, Testcontainers. 의존성은 사용자에게 제안하고 승인받은 뒤 추가합니다. Boot 4.2 유지가 결정되었으므로(PRODUCT Q1), Boot 4 / Hibernate 7과 호환되는 버전을 문서로 확인한 뒤 고릅니다.
+- **의존성은 있지만 아직 쓰는 코드가 없는 것**: QueryDSL(OpenFeign 포크 7.8), Spring Data Redis, Redisson 코어, Spring Kafka, Testcontainers(2026-12-01 `chore/infra`). 새 의존성은 사용자에게 제안하고 승인받은 뒤 추가합니다. Boot 4.2 유지가 결정되었으므로(PRODUCT Q1), Boot 4 / Hibernate 7과 호환되는 버전을 문서로 확인한 뒤 고릅니다.
 
 ## 포맷
 
@@ -104,7 +104,8 @@ public class FxOrder extends BaseTimeEntity {
 - `@Builder`는 클래스가 아니라 **생성자**에 붙입니다. 그래야 id나 status 같은 필드가 빌더에 노출되지 않습니다.
 - **상태 전이는 이름 있는 메서드로만** 합니다. 상태와 그에 짝을 이루는 시각(`executedAt` 등)을 함께 설정하고, 전이가 허용되는 상태인지 메서드 안에서 검사합니다.
 - `@ManyToOne`과 `@OneToOne`은 항상 `fetch = LAZY`로 둡니다. JPA 기본값이 EAGER이기 때문입니다.
-- enum은 `EnumType.STRING`과 `length`를 명시합니다.
+- enum은 `EnumType.STRING`과 `length`를 명시합니다. MySQL에서는 Hibernate가 네이티브 `enum(...)` 컬럼으로 만들므로, 상수를 추가할 때는 수동 `ALTER`가 필요합니다(`AGENTS.md` 함정 4).
+- `@Lob String`에는 `length`를 줍니다. 빼면 MySQL에서 `tinytext`(255바이트)가 됩니다.
 - 금액과 환율 컬럼에는 `precision`과 `scale`을 명시합니다. `money-ledger` 스킬을 참고하세요.
 - 생성·수정 시각이 필요하면 `BaseTimeEntity`를 상속합니다.
 - 파생값은 컬럼으로 저장하지 않고 메서드로 계산합니다. 원장의 잔액 캐시는 예외이며, `money-ledger`를 참고하세요.

@@ -34,7 +34,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # 테스트는 test 프로필(H2)로 실행되므로 MySQL 서비스가 필요 없음
+      # 대부분의 테스트는 test 프로필(H2)로 돈다. MySQL 통합 테스트는 러너의 Docker로 Testcontainers MySQL을 띄우며,
+      # Docker가 없는 러너로 바꾸면 조용히 건너뛰므로 주의
       - name: Build & Test
         run: ./gradlew build
 
