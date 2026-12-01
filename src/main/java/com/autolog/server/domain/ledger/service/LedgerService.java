@@ -69,10 +69,8 @@ public class LedgerService {
 		return txGroup.txGroupId();
 	}
 
+	/** 중복은 기본키 위반으로만 판정한다. txGroupId는 대부분 새 UUID라 INSERT 전에 존재 여부를 조회하면 쿼리만 하나 늘어난다. */
 	private void openTxGroup(String txGroupId, Instant now) {
-		if (ledgerTxGroupRepository.existsById(txGroupId)) {
-			throw new BusinessException(ErrorCode.LEDGER_DUPLICATE_TX_GROUP);
-		}
 		try {
 			ledgerTxGroupRepository.saveAndFlush(LedgerTxGroup.open(txGroupId, now));
 		} catch (DataIntegrityViolationException e) {
