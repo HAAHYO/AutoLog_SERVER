@@ -61,3 +61,6 @@ fx:
     # seed: 42  # 고정하면 같은 시세 흐름이 재현된다
     volatility: "0.0005"
     max-deviation: "0.05"
+  sse:
+    timeout: PT30M
+    heartbeat-interval: PT15S
