@@ -51,7 +51,7 @@
 ./gradlew build         # 컴파일 + 테스트 + jar
 ```
 
-- 테스트는 H2(MySQL 모드)로 돌기 때문에 MySQL 없이도 통과합니다. 대신 **H2 통과가 MySQL 동작을 보장하지는 않습니다.** 락(`SELECT ... FOR UPDATE`), DECIMAL 정밀도, 인덱스/유니크 제약, 시간대 처리는 H2와 MySQL에서 다르게 동작할 수 있습니다. 이런 부분을 건드렸다면 "MySQL에서는 확인하지 못함"이라고 밝히세요.
+- 테스트는 대부분 H2(MySQL 모드)로 돌기 때문에 MySQL 없이도 통과합니다. 실제 MySQL 테스트(`ExchangeMySqlIntegrationTest`, Testcontainers)는 Docker가 없으면 **건너뛰고**(skip) CI에서만 돕니다. 로컬 skip을 "MySQL 확인"으로 보고하지 마세요. 대신 **H2 통과가 MySQL 동작을 보장하지는 않습니다.** 락(`SELECT ... FOR UPDATE`), DECIMAL 정밀도, 인덱스/유니크 제약, 시간대 처리는 H2와 MySQL에서 다르게 동작할 수 있습니다. 이런 부분을 건드렸다면 "MySQL에서는 확인하지 못함"이라고 밝히세요.
 - `compileJava` 성공을 "테스트 통과"로 보고하지 마세요.
 - 실행하지 않은 검증은 "통과"가 아니라 **"확인하지 못함"**으로 보고합니다.
 
@@ -140,7 +140,7 @@ com.autolog.server
    이름 변경이나 타입 변경은 "완료"로 보고하지 말고, 필요한 수동 SQL을 정리해 사용자에게 알리세요.
 5. **목록 조회의 N+1** — 응답 DTO가 LAZY 연관을 읽는다면 리포지토리에서 `JOIN FETCH`나 `@EntityGraph`로 해결합니다. EAGER로 바꿔서 해결하면 안 됩니다.
 6. **H2와 MySQL의 차이** — 위 "검증" 절을 참고하세요. 예: 길이 없는 `@Lob String`은 MySQL에서 `tinytext`(255바이트)가 되어 H2에서는 통과하던 저장이 실패합니다. `@Lob`에는 `length`를 줍니다(65535 → `TEXT`).
-7. **Kafka와 Redis는 로컬에 없습니다** — 도입하기 전까지 관련 코드는 정적 검증만 가능합니다. 도입한 뒤에는 Docker Compose나 Testcontainers로 확인하고, 확인하지 못했다면 "Kafka/Redis 통합 미검증"으로 보고합니다.
+7. **Kafka와 Redis는 Docker로만 뜹니다** — 의존성과 `docker-compose.yml`은 있지만 로컬에 Docker가 없으면 관련 코드는 정적 검증만 가능합니다. Docker Compose나 Testcontainers로 확인하고, 확인하지 못했다면 "Kafka/Redis 통합 미검증"으로 보고합니다.
 
 ## Git 워크플로 (개인 프로젝트용)
 

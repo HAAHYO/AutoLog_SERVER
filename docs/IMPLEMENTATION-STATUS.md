@@ -87,7 +87,7 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | `feat/ledger-core` | 0~2 | #5 | `BaseTimeEntity` → `Instant`, `CurrencyCode`, 적용환율 계산기, `accounts`, `ledger_entries`(모델 B, 시스템 계정), 균형·balance_after 검증, 대사 |
 | `feat/exchange` | 3~4 | #6 | 모의 충전, 즉시 환전(MARKET) API, `idempotency_keys` + `Idempotency-Key` |
 | `chore/infra` | 5 | #7 | Docker Compose(MySQL, Redis, Kafka), QueryDSL·Redisson·Spring Kafka·Testcontainers 의존성 |
-| `feat/rate-streaming` | 6 | #8 | Mock Market, `fx-rate-topic`, Redis 최신 시세, SSE |
+| `feat/rate-streaming` | 6 | #8 | Mock Market, `fx-rate-topic`, Redis 최신 시세, SSE. Redis를 쓰기 시작하면 `application.yml`의 `management.health.redis.enabled: false`를 지운다 |
 | `feat/limit-order` | 7~9 | #9 | 지정가 주문, ZSet 매칭, `fx-order-matched` 체결 컨슈머, 분산 락, DLQ·FAILED |
 | `test/load` | 10 | #10 | 동시성 통합 테스트, k6 |
 | `feat/external-collector` | 11 | — | 외부 환율 API Collector (한국수출입은행 등) |
