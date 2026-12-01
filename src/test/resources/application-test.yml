@@ -17,3 +17,5 @@ spring:
 fx:
   rate:
     provider: configured
+  mock-market:
+    enabled: false

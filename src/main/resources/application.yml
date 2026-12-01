@@ -55,3 +55,9 @@ fx:
       JPY: "0.0175"
       EUR: "0.0199"
     default-preferential-rate: "0"
+  mock-market:
+    enabled: true
+    interval: PT1S
+    # seed: 42  # 고정하면 같은 시세 흐름이 재현된다
+    volatility: "0.0005"
+    max-deviation: "0.05"
