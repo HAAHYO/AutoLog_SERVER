@@ -7,10 +7,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 설정 파일의 고정 시세를 돌려준다. 관측 시각은 조회 시각으로 둔다. */
+/** 설정 파일의 고정 시세를 돌려준다({@code fx.rate.provider=configured}). 관측 시각은 조회 시각으로 둔다. */
 @Component
+@ConditionalOnProperty(prefix = "fx.rate", name = "provider", havingValue = "configured")
 @RequiredArgsConstructor
 public class ConfiguredRateProvider implements CurrentRateProvider {
 

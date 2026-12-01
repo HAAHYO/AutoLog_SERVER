@@ -1,0 +1,17 @@
+# Docker(MySQL 외 Redis·Kafka)가 없는 로컬용. SPRING_PROFILES_ACTIVE=local,no-infra 로 켠다.
+# 고정 시세로 체결하고, Kafka 토픽 생성·리스너와 Redis 헬스 체크를 끈다.
+spring:
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false
+
+management:
+  health:
+    redis:
+      enabled: false
+
+fx:
+  rate:
+    provider: configured

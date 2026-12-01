@@ -13,3 +13,7 @@ spring:
       auto-create: false
     listener:
       auto-startup: false
+
+fx:
+  rate:
+    provider: configured
