@@ -2,14 +2,10 @@ package com.autolog.server.domain.account.service;
 
 import com.autolog.server.domain.account.dto.request.DepositRequest;
 import com.autolog.server.domain.account.dto.response.DepositResponse;
-import com.autolog.server.domain.account.entity.Account;
 import com.autolog.server.domain.account.entity.AccountType;
-import com.autolog.server.domain.account.repository.AccountRepository;
 import com.autolog.server.domain.idempotency.service.IdempotencyService;
 import com.autolog.server.domain.ledger.service.LedgerService;
 import com.autolog.server.domain.ledger.service.TxGroup;
-import com.autolog.server.global.exception.BusinessException;
-import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +26,7 @@ public class DepositService {
 	private final IdempotencyService idempotencyService;
 	private final LedgerService ledgerService;
 	private final SystemAccountService systemAccountService;
-	private final AccountRepository accountRepository;
+	private final AccountService accountService;
 
 	@Transactional
 	public DepositResponse deposit(Long userId, Long userKrwAccountId, String idemKey, DepositRequest request) {
@@ -40,9 +36,7 @@ public class DepositService {
 					.debit(systemAccountService.getId(AccountType.SYSTEM_EXTERNAL_CLEARING, CURRENCY), CURRENCY, request.amount())
 					.credit(userKrwAccountId, CURRENCY, request.amount())
 					.build());
-			Account account = accountRepository.findById(userKrwAccountId)
-					.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
-			return DepositResponse.of(txGroupId, CURRENCY, request.amount(), account.getBalance());
+			return DepositResponse.of(txGroupId, CURRENCY, request.amount(), accountService.getBalance(userKrwAccountId));
 		});
 	}
 }

@@ -5,7 +5,11 @@ import com.autolog.server.domain.account.dto.response.AccountResponse;
 import com.autolog.server.domain.account.entity.Account;
 import com.autolog.server.domain.account.entity.AccountType;
 import com.autolog.server.domain.account.repository.AccountRepository;
+import com.autolog.server.global.exception.BusinessException;
+import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
+import java.math.BigDecimal;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -35,18 +39,27 @@ public class AccountService {
 	 */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Long getOrOpenUserAccountId(Long userId, CurrencyCode currency) {
-		return accountRepository.findByUserIdAndCurrencyAndType(userId, currency, AccountType.USER)
-				.map(Account::getId)
+		return findUserAccountId(userId, currency)
 				.orElseGet(() -> openOrFind(userId, currency));
+	}
+
+	/** 계좌의 현재 잔액(캐시). 호출한 쪽 트랜잭션에서 방금 바뀐 값을 읽는다. */
+	public BigDecimal getBalance(Long accountId) {
+		return accountRepository.findById(accountId)
+				.map(Account::getBalance)
+				.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
 	}
 
 	private Long openOrFind(Long userId, CurrencyCode currency) {
 		try {
 			return userAccountOpener.open(userId, currency);
 		} catch (DataIntegrityViolationException e) {
-			return accountRepository.findByUserIdAndCurrencyAndType(userId, currency, AccountType.USER)
-					.map(Account::getId)
-					.orElseThrow(() -> e);
+			return findUserAccountId(userId, currency).orElseThrow(() -> e);
 		}
+	}
+
+	private Optional<Long> findUserAccountId(Long userId, CurrencyCode currency) {
+		return accountRepository.findByUserIdAndCurrencyAndType(userId, currency, AccountType.USER)
+				.map(Account::getId);
 	}
 }

@@ -3,6 +3,7 @@ package com.autolog.server.domain.order.service;
 import com.autolog.server.domain.account.entity.Account;
 import com.autolog.server.domain.account.entity.AccountType;
 import com.autolog.server.domain.account.repository.AccountRepository;
+import com.autolog.server.domain.account.service.AccountService;
 import com.autolog.server.domain.account.service.SystemAccountService;
 import com.autolog.server.domain.idempotency.service.IdempotencyService;
 import com.autolog.server.domain.ledger.service.LedgerService;
@@ -14,8 +15,6 @@ import com.autolog.server.domain.order.repository.FxOrderRepository;
 import com.autolog.server.domain.rate.service.CurrentRateProvider;
 import com.autolog.server.domain.rate.service.FxRateProperties;
 import com.autolog.server.domain.rate.service.RateQuote;
-import com.autolog.server.global.exception.BusinessException;
-import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -40,6 +39,7 @@ public class MarketOrderService {
 	private final MarketBuyCalculator marketBuyCalculator;
 	private final LedgerService ledgerService;
 	private final SystemAccountService systemAccountService;
+	private final AccountService accountService;
 	private final AccountRepository accountRepository;
 	private final FxOrderRepository fxOrderRepository;
 	private final Clock clock;
@@ -78,12 +78,7 @@ public class MarketOrderService {
 				quote.source(), quote.observedAt(), result.foreignAmount(), txGroupId), Instant.now(clock));
 		fxOrderRepository.saveAndFlush(order);
 
-		return MarketOrderResponse.of(order, balanceOf(krwAccountId), balanceOf(foreignAccountId));
-	}
-
-	private BigDecimal balanceOf(Long accountId) {
-		return accountRepository.findById(accountId)
-				.map(Account::getBalance)
-				.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
+		return MarketOrderResponse.of(order, accountService.getBalance(krwAccountId),
+				accountService.getBalance(foreignAccountId));
 	}
 }
