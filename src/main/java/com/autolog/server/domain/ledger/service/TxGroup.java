@@ -23,6 +23,9 @@ import java.util.Map;
  */
 public final class TxGroup {
 
+	/** ledger_tx_groups.tx_group_id, ledger_entries.tx_group_id 컬럼 길이 (UUID 문자열) */
+	public static final int MAX_TX_GROUP_ID_LENGTH = 36;
+
 	private final String txGroupId;
 	private final List<Line> lines;
 
@@ -76,6 +79,10 @@ public final class TxGroup {
 		public TxGroup build() {
 			if (txGroupId == null || txGroupId.isBlank()) {
 				throw invalid("txGroupId가 비어 있습니다.");
+			}
+			if (txGroupId.length() > MAX_TX_GROUP_ID_LENGTH) {
+				// 컬럼 길이를 넘으면 DB 오류가 중복(409)으로 잘못 보고되므로 저장 전에 막는다.
+				throw invalid("txGroupId는 " + MAX_TX_GROUP_ID_LENGTH + "자 이내여야 합니다: " + txGroupId.length());
 			}
 			if (lines.size() < 2) {
 				throw invalid("원장 라인은 2개 이상이어야 합니다: " + lines.size());

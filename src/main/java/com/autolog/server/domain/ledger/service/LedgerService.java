@@ -69,8 +69,15 @@ public class LedgerService {
 		return txGroup.txGroupId();
 	}
 
-	/** 중복은 기본키 위반으로만 판정한다. txGroupId는 대부분 새 UUID라 INSERT 전에 존재 여부를 조회하면 쿼리만 하나 늘어난다. */
+	/**
+	 * 이미 커밋된 중복은 사전 조회로 거른다. INSERT가 실패한 뒤에 거르면 트랜잭션이 rollback-only가 되어,
+	 * 중복을 "이미 처리됨"으로 보고 정상 커밋하려는 호출자(멱등 컨슈머 등)가 커밋에 실패한다.
+	 * 동시에 들어온 중복만 기본키 위반으로 막는다.
+	 */
 	private void openTxGroup(String txGroupId, Instant now) {
+		if (ledgerTxGroupRepository.existsById(txGroupId)) {
+			throw new BusinessException(ErrorCode.LEDGER_DUPLICATE_TX_GROUP);
+		}
 		try {
 			ledgerTxGroupRepository.saveAndFlush(LedgerTxGroup.open(txGroupId, now));
 		} catch (DataIntegrityViolationException e) {
