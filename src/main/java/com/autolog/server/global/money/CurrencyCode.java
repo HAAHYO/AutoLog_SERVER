@@ -29,4 +29,13 @@ public enum CurrencyCode {
 	public boolean fitsScale(BigDecimal amount) {
 		return amount.stripTrailingZeros().scale() <= scale;
 	}
+
+	/**
+	 * 이미 이 통화 자릿수에 맞는 금액(DB scale 4)을 응답용 자릿수로 맞춘다. 반올림하지 않는다.
+	 *
+	 * @throws ArithmeticException 버려야 할 0이 아닌 자릿수가 있으면 (계산 버그)
+	 */
+	public BigDecimal toScale(BigDecimal amount) {
+		return amount.setScale(scale);
+	}
 }

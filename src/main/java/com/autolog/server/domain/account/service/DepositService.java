@@ -42,8 +42,7 @@ public class DepositService {
 					.build());
 			Account account = accountRepository.findById(userKrwAccountId)
 					.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
-			return new DepositResponse(txGroupId, CURRENCY, request.amount().setScale(CURRENCY.getScale()),
-					account.getBalance().setScale(CURRENCY.getScale()));
+			return DepositResponse.of(txGroupId, CURRENCY, request.amount(), account.getBalance());
 		});
 	}
 }
