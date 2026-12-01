@@ -13,8 +13,6 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 @Component
 public class CurrentUserIdArgumentResolver implements HandlerMethodArgumentResolver {
 
-	public static final String HEADER = "X-User-Id";
-
 	@Override
 	public boolean supportsParameter(MethodParameter parameter) {
 		return parameter.hasParameterAnnotation(CurrentUserId.class) && parameter.getParameterType() == Long.class;
@@ -23,16 +21,19 @@ public class CurrentUserIdArgumentResolver implements HandlerMethodArgumentResol
 	@Override
 	public Long resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
 			NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-		String raw = webRequest.getHeader(HEADER);
-		if (raw == null || raw.isBlank()) {
+		long userId = parse(webRequest.getHeader(RequestHeaders.USER_ID));
+		if (userId <= 0) {
+			throw new BusinessException(ErrorCode.USER_ID_HEADER_INVALID);
+		}
+		return userId;
+	}
+
+	private static long parse(String raw) {
+		if (raw == null) {
 			throw new BusinessException(ErrorCode.USER_ID_HEADER_INVALID);
 		}
 		try {
-			long userId = Long.parseLong(raw.trim());
-			if (userId <= 0) {
-				throw new BusinessException(ErrorCode.USER_ID_HEADER_INVALID);
-			}
-			return userId;
+			return Long.parseLong(raw.trim());
 		} catch (NumberFormatException e) {
 			throw new BusinessException(ErrorCode.USER_ID_HEADER_INVALID);
 		}

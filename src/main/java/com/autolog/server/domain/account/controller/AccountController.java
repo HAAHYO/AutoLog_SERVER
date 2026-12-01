@@ -6,6 +6,7 @@ import com.autolog.server.domain.account.dto.response.DepositResponse;
 import com.autolog.server.domain.account.facade.DepositFacade;
 import com.autolog.server.domain.account.service.AccountService;
 import com.autolog.server.global.web.CurrentUserId;
+import com.autolog.server.global.web.RequestHeaders;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,7 +34,7 @@ public class AccountController {
 	/** 모의 충전 (KRW). */
 	@PostMapping("/deposits")
 	public ResponseEntity<DepositResponse> deposit(@CurrentUserId Long userId,
-			@RequestHeader("Idempotency-Key") String idempotencyKey,
+			@RequestHeader(RequestHeaders.IDEMPOTENCY_KEY) String idempotencyKey,
 			@Valid @RequestBody DepositRequest request) {
 		return ResponseEntity.status(HttpStatus.CREATED).body(depositFacade.deposit(userId, idempotencyKey, request));
 	}
