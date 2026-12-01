@@ -7,3 +7,9 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  # 테스트는 Kafka 없이 돈다. 토픽 생성·리스너 시작을 하지 않는다 (Testcontainers 테스트는 직접 켠다).
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false

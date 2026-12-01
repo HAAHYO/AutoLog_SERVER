@@ -8,6 +8,18 @@ spring:
       # Redis는 RedisTemplate(최신 시세, ZSet)으로만 쓴다. 켜 두면 JPA 리포지토리까지 Redis 후보로 스캔한다.
       repositories:
         enabled: false
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # 브로커가 없을 때 send()가 메타데이터를 기다리며 스케줄러 스레드를 오래 막지 않게 한다 (기본 60초)
+        max.block.ms: 5000
+  task:
+    scheduling:
+      pool:
+        # Mock Market(Kafka send가 막힐 수 있음)과 SSE heartbeat가 서로를 밀지 않게 한다 (기본 1)
+        size: 2
   jpa:
     open-in-view: false
     properties:
