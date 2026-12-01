@@ -35,6 +35,11 @@ public class RateTickListener {
 			log.warn("Dropped unreadable rate tick: {}", e.getMessage());
 			return;
 		}
+		if (message == null) {
+			// JSON null. 재시도해도 같으므로 버린다
+			log.warn("Dropped null rate tick");
+			return;
+		}
 		rateStreamService.onTick(message.toSnapshot());
 	}
 }

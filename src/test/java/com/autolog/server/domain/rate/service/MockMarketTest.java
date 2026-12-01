@@ -48,6 +48,11 @@ class MockMarketTest {
 				.containsExactly(CurrencyCode.USD);
 	}
 
+	@Test
+	void 시작_시세가_없으면_시세_통화도_없다() {
+		assertThat(new MockMarket(Map.of(), new BigDecimal("0.001"), new BigDecimal("0.05"), 1L).currencies()).isEmpty();
+	}
+
 	private static List<BigDecimal> ticks(MockMarket market, int count) {
 		List<BigDecimal> rates = new ArrayList<>();
 		for (int i = 0; i < count; i++) {

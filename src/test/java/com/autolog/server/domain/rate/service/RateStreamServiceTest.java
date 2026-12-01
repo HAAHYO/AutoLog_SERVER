@@ -10,8 +10,10 @@ import static org.mockito.Mockito.verify;
 import com.autolog.server.domain.rate.cache.LatestRateCache;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
 
@@ -21,7 +23,8 @@ class RateStreamServiceTest {
 
 	private final LatestRateCache cache = mock(LatestRateCache.class);
 	private final RateSseService sseService = new RateSseService(cache, new RateSseProperties(Duration.ofMinutes(1), null));
-	private final RateStreamService streamService = new RateStreamService(cache, sseService);
+	private final RateStreamService streamService = new RateStreamService(cache, sseService,
+			Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC));
 
 	@Test
 	void SSE에는_통화별로_더_최신인_틱만_보낸다() {
@@ -51,6 +54,17 @@ class RateStreamServiceTest {
 
 		verify(cache, never()).saveIfNewer(any());
 		assertThat(sseService.broadcastIfNewer(usd("1350.10", T0))).isTrue();
+	}
+
+	@Test
+	void 관측_시각이_허용_오차보다_미래인_틱은_버린다() {
+		Instant now = T0.plusSeconds(10);
+
+		streamService.onTick(usd("1350.10", now.plus(RateStreamService.MAX_CLOCK_SKEW).plusMillis(1)));
+		verify(cache, never()).saveIfNewer(any());
+
+		streamService.onTick(usd("1350.20", now.plus(RateStreamService.MAX_CLOCK_SKEW)));
+		verify(cache).saveIfNewer(any());
 	}
 
 	@Test

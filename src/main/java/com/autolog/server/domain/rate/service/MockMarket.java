@@ -24,8 +24,10 @@ public class MockMarket {
 	private final Random random;
 
 	public MockMarket(Map<CurrencyCode, BigDecimal> startRates, BigDecimal volatility, BigDecimal maxDeviation, Long seed) {
-		this.startRates = new EnumMap<>(startRates);
-		this.currentRates = new EnumMap<>(startRates);
+		// new EnumMap<>(Map)은 빈 일반 Map을 받으면 예외를 던지므로 키 타입을 명시해 만든다
+		this.startRates = new EnumMap<>(CurrencyCode.class);
+		this.startRates.putAll(startRates);
+		this.currentRates = new EnumMap<>(this.startRates);
 		this.volatility = volatility;
 		this.maxDeviation = maxDeviation;
 		this.random = seed == null ? new Random() : new Random(seed);

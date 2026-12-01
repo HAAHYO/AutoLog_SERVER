@@ -10,6 +10,7 @@ import com.autolog.server.domain.rate.messaging.RateTickPublisher;
 import com.autolog.server.domain.rate.service.CurrentRateProvider;
 import com.autolog.server.domain.rate.service.RateQuote;
 import com.autolog.server.domain.rate.service.RateSnapshot;
+import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.money.CurrencyCode;
 import com.redis.testcontainers.RedisContainer;
 import java.math.BigDecimal;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -66,6 +68,9 @@ class RateStreamingIntegrationTest {
 	@Autowired
 	private Clock clock;
 
+	@Autowired
+	private StringRedisTemplate redisTemplate;
+
 	@Test
 	void Redis_최신_시세는_더_과거이거나_같은_관측_시각의_틱으로_덮어쓰지_않는다() {
 		Instant t0 = Instant.parse("2026-12-01T00:00:00Z");
@@ -77,6 +82,14 @@ class RateStreamingIntegrationTest {
 		RateSnapshot saved = latestRateCache.find(CurrencyCode.EUR).orElseThrow();
 		assertThat(saved.baseRate()).isEqualByComparingTo("1480.10");
 		assertThat(saved.observedAt()).isEqualTo(t0.plusSeconds(2));
+	}
+
+	@Test
+	void 필드가_빠진_Redis_시세는_없는_것으로_본다() {
+		redisTemplate.delete(RedisKeys.latestRate(CurrencyCode.EUR));
+		redisTemplate.opsForHash().put(RedisKeys.latestRate(CurrencyCode.EUR), "baseRate", "1480.00");
+
+		assertThat(latestRateCache.find(CurrencyCode.EUR)).isEmpty();
 	}
 
 	@Test

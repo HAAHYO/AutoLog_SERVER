@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  * Redis 최신 시세로 현재 시세를 돌려준다({@code fx.rate.provider=redis}, 기본).
  * 시세가 없거나, {@link FxRateProperties#maxAge()}보다 오래됐거나, Redis에 접속할 수 없으면 RATE_UNAVAILABLE(503)이다.
  */
+@Slf4j
 @Component
 @ConditionalOnProperty(prefix = "fx.rate", name = "provider", havingValue = "redis", matchIfMissing = true)
 @RequiredArgsConstructor
@@ -46,6 +48,7 @@ public class RedisRateProvider implements CurrentRateProvider {
 			return latestRateCache.find(currency)
 					.orElseThrow(() -> new BusinessException(ErrorCode.RATE_UNAVAILABLE, "수신한 시세가 없습니다: " + currency));
 		} catch (DataAccessException e) {
+			log.warn("Failed to read latest rate: {}", currency, e);
 			throw new BusinessException(ErrorCode.RATE_UNAVAILABLE, "시세 저장소에 접속할 수 없습니다.");
 		}
 	}

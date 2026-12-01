@@ -2,6 +2,9 @@ package com.autolog.server.domain.rate.service;
 
 import com.autolog.server.domain.rate.cache.LatestRateCache;
 import com.autolog.server.global.money.CurrencyCode;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -12,14 +15,20 @@ import org.springframework.stereotype.Service;
  *
  * <p>Redis 저장과 SSE 전송은 따로 순서를 판단한다. 인스턴스가 여럿이면 Redis에는 가장 먼저 도착한 인스턴스만
  * 저장에 성공하지만, SSE는 인스턴스마다 자기 구독자에게 보내야 하기 때문이다.
+ *
+ * <p>관측 시각이 미래인 틱은 버린다. 한 번 저장되면 그 시각까지 정상 틱이 모두 "과거"로 거부되고,
+ * 나이가 음수라 신선도 검사도 통과하기 때문이다. 시계 오차는 {@link #MAX_CLOCK_SKEW}까지 허용한다.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RateStreamService {
 
+	static final Duration MAX_CLOCK_SKEW = Duration.ofSeconds(5);
+
 	private final LatestRateCache latestRateCache;
 	private final RateSseService rateSseService;
+	private final Clock clock;
 
 	public void onTick(RateSnapshot snapshot) {
 		if (!isValid(snapshot)) {
@@ -35,12 +44,13 @@ public class RateStreamService {
 		rateSseService.broadcastIfNewer(snapshot);
 	}
 
-	private static boolean isValid(RateSnapshot snapshot) {
+	private boolean isValid(RateSnapshot snapshot) {
 		return snapshot.currency() != null
 				&& snapshot.currency() != CurrencyCode.KRW
 				&& snapshot.baseRate() != null
 				&& snapshot.baseRate().signum() > 0
 				&& snapshot.observedAt() != null
+				&& !snapshot.observedAt().isAfter(Instant.now(clock).plus(MAX_CLOCK_SKEW))
 				&& snapshot.source() != null;
 	}
 }

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Component;
  * 비교와 쓰기가 원자적이어야 해서 Lua 스크립트로 한다. 관측 시각은 Lua 숫자(double)로 정확히 비교할 수 있도록
  * 에포크 마이크로초로 저장한다(2^53 미만).
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class LatestRateCache {
@@ -47,16 +49,29 @@ public class LatestRateCache {
 		return saved != null && saved == 1L;
 	}
 
+	/** @return 저장된 시세. 없거나 필드가 빠졌거나 형식이 틀리면(수동 수정, 옛 형식) 없는 것으로 본다 */
 	public Optional<RateSnapshot> find(CurrencyCode currency) {
 		Map<Object, Object> hash = redisTemplate.opsForHash().entries(RedisKeys.latestRate(currency));
 		if (hash.isEmpty()) {
 			return Optional.empty();
 		}
-		return Optional.of(new RateSnapshot(
-				currency,
-				new BigDecimal((String) hash.get(BASE_RATE)),
-				Instant.EPOCH.plus(Long.parseLong((String) hash.get(OBSERVED_AT_MICROS)), ChronoUnit.MICROS),
-				(String) hash.get(SOURCE)));
+		Object baseRate = hash.get(BASE_RATE);
+		Object observedAtMicros = hash.get(OBSERVED_AT_MICROS);
+		Object source = hash.get(SOURCE);
+		if (baseRate == null || observedAtMicros == null || source == null) {
+			log.warn("Ignored incomplete latest rate: {} - {}", currency, hash.keySet());
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(new RateSnapshot(
+					currency,
+					new BigDecimal((String) baseRate),
+					Instant.EPOCH.plus(Long.parseLong((String) observedAtMicros), ChronoUnit.MICROS),
+					(String) source));
+		} catch (NumberFormatException e) {
+			log.warn("Ignored malformed latest rate: {} - {}", currency, e.getMessage());
+			return Optional.empty();
+		}
 	}
 
 	private static long toMicros(Instant instant) {
