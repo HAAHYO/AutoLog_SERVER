@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>같은 사용자·통화 계좌를 두 요청이 동시에 만들면 늦은 쪽이 유니크 제약 위반으로 실패한다.
  * 그 예외가 호출한 쪽의 트랜잭션을 망가뜨리지 않도록 REQUIRES_NEW로 분리했다.
- * 호출한 쪽은 실패하면 다시 조회하면 된다({@link AccountService#getOrOpenUserAccountId}).
+ * 호출한 쪽은 실패하면 다시 조회하면 된다({@link AccountService#getOrOpenUserAccountIds}).
  */
 @Component
 @RequiredArgsConstructor

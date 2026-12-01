@@ -131,4 +131,21 @@ class TxGroupTest {
 				.extracting("errorCode")
 				.isEqualTo(ErrorCode.LEDGER_INVALID_ENTRY);
 	}
+
+	@Test
+	void txGroupId가_컬럼_길이를_넘으면_거부한다() {
+		assertThat(TxGroup.builder("a".repeat(36))
+				.debit(POSITION_KRW, CurrencyCode.KRW, BigDecimal.ONE)
+				.credit(USER_KRW, CurrencyCode.KRW, BigDecimal.ONE)
+				.build()
+				.txGroupId()).hasSize(36);
+
+		assertThatThrownBy(() -> TxGroup.builder("a".repeat(37))
+				.debit(POSITION_KRW, CurrencyCode.KRW, BigDecimal.ONE)
+				.credit(USER_KRW, CurrencyCode.KRW, BigDecimal.ONE)
+				.build())
+				.isInstanceOf(BusinessException.class)
+				.extracting("errorCode")
+				.isEqualTo(ErrorCode.LEDGER_INVALID_ENTRY);
+	}
 }

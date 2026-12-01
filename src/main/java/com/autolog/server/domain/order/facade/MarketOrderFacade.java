@@ -8,6 +8,8 @@ import com.autolog.server.domain.order.service.MarketOrderService;
 import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
+import java.util.EnumSet;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -28,8 +30,9 @@ public class MarketOrderFacade {
 			throw new BusinessException(ErrorCode.ORDER_CURRENCY_NOT_SUPPORTED, "KRW로 KRW를 살 수 없습니다.");
 		}
 		idempotencyService.validateKey(idemKey);
-		Long krwAccountId = accountService.getOrOpenUserAccountId(userId, CurrencyCode.KRW);
-		Long foreignAccountId = accountService.getOrOpenUserAccountId(userId, request.targetCurrency());
-		return marketOrderService.buy(userId, krwAccountId, foreignAccountId, idemKey, request);
+		Map<CurrencyCode, Long> accountIds = accountService.getOrOpenUserAccountIds(userId,
+				EnumSet.of(CurrencyCode.KRW, request.targetCurrency()));
+		return marketOrderService.buy(userId, accountIds.get(CurrencyCode.KRW),
+				accountIds.get(request.targetCurrency()), idemKey, request);
 	}
 }

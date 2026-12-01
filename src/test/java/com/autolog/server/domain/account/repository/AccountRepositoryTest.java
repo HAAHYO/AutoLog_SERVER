@@ -8,6 +8,7 @@ import com.autolog.server.domain.account.entity.AccountType;
 import com.autolog.server.global.config.ClockConfig;
 import com.autolog.server.global.config.JpaAuditingConfig;
 import com.autolog.server.global.money.CurrencyCode;
+import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -58,5 +59,18 @@ class AccountRepositoryTest {
 				.get()
 				.extracting(Account::getId)
 				.isEqualTo(saved.getId());
+	}
+
+	@Test
+	void 사용자의_여러_통화_계좌를_한_번에_찾는다() {
+		Account krw = accountRepository.saveAndFlush(Account.openUserAccount(1L, CurrencyCode.KRW));
+		Account usd = accountRepository.saveAndFlush(Account.openUserAccount(1L, CurrencyCode.USD));
+		accountRepository.saveAndFlush(Account.openUserAccount(1L, CurrencyCode.JPY));
+		accountRepository.saveAndFlush(Account.openUserAccount(2L, CurrencyCode.KRW));
+
+		assertThat(accountRepository.findAllByUserIdAndTypeAndCurrencyInOrderByIdAsc(
+				1L, AccountType.USER, EnumSet.of(CurrencyCode.KRW, CurrencyCode.USD, CurrencyCode.EUR)))
+				.extracting(Account::getId)
+				.containsExactly(krw.getId(), usd.getId());
 	}
 }

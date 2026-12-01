@@ -193,6 +193,18 @@ class ExchangeApiTest {
 	}
 
 	@Test
+	void 계좌가_하나도_없으면_원화와_외화_계좌를_모두_개설한_뒤_잔액을_검사한다() throws Exception {
+		long userId = USER_SEQ.incrementAndGet();
+
+		marketBuy(userId, "buy-1", "USD", "10000")
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("A002"));
+
+		assertThat(accountRepository.findByUserIdAndCurrencyAndType(userId, CurrencyCode.KRW, AccountType.USER)).isPresent();
+		assertThat(accountRepository.findByUserIdAndCurrencyAndType(userId, CurrencyCode.USD, AccountType.USER)).isPresent();
+	}
+
+	@Test
 	void KRW나_알_수_없는_통화는_살_수_없다() throws Exception {
 		long userId = USER_SEQ.incrementAndGet();
 

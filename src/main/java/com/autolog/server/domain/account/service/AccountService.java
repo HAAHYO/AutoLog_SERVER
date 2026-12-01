@@ -9,7 +9,11 @@ import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -30,17 +34,30 @@ public class AccountService {
 				.toList());
 	}
 
+	/** 한 통화의 사용자 계좌 id. 동작과 호출 조건은 {@link #getOrOpenUserAccountIds}와 같다. */
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public Long getOrOpenUserAccountId(Long userId, CurrencyCode currency) {
+		return getOrOpenUserAccountIds(userId, EnumSet.of(currency)).get(currency);
+	}
+
 	/**
-	 * 사용자의 통화 계좌 id를 돌려주고, 없으면 개설한다.
+	 * 여러 통화의 사용자 계좌 id를 한 번에 돌려주고, 없는 통화만 개설한다. 계좌가 모두 있으면 조회 한 번으로 끝난다.
 	 *
 	 * <p>트랜잭션 없이(NOT_SUPPORTED) 실행한다. 동시 개설로 유니크 위반이 나면 다시 조회하는데,
 	 * 하나의 트랜잭션 안에서 다시 읽으면 MySQL 기본 격리 수준(REPEATABLE READ)의 스냅샷 때문에
 	 * 다른 트랜잭션이 방금 만든 계좌가 보이지 않는다. 그래서 비즈니스 트랜잭션보다 먼저 호출해야 한다.
 	 */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
-	public Long getOrOpenUserAccountId(Long userId, CurrencyCode currency) {
-		return findUserAccountId(userId, currency)
-				.orElseGet(() -> openOrFind(userId, currency));
+	public Map<CurrencyCode, Long> getOrOpenUserAccountIds(Long userId, Set<CurrencyCode> currencies) {
+		Map<CurrencyCode, Long> ids = new EnumMap<>(CurrencyCode.class);
+		accountRepository.findAllByUserIdAndTypeAndCurrencyInOrderByIdAsc(userId, AccountType.USER, currencies)
+				.forEach(account -> ids.put(account.getCurrency(), account.getId()));
+		for (CurrencyCode currency : currencies) {
+			if (!ids.containsKey(currency)) {
+				ids.put(currency, openOrFind(userId, currency));
+			}
+		}
+		return ids;
 	}
 
 	/**
