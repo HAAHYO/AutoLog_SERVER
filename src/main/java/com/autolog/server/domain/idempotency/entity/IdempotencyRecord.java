@@ -42,7 +42,10 @@ public class IdempotencyRecord {
 	@Column(name = "request_hash", nullable = false, updatable = false, length = 64)
 	private String requestHash;
 
-	/** 길이를 주지 않으면 Hibernate가 MySQL에서 tinytext(255바이트)로 만들어 응답 저장이 실패한다. 65535 → TEXT */
+	/**
+	 * 길이를 주지 않으면 Hibernate가 MySQL에서 tinytext(255바이트)로 만들어 응답 저장이 실패한다.
+	 * 65535 → TEXT. TEXT 한도는 문자가 아니라 바이트(65535)이지만, 저장하는 성공 응답 JSON은 1KB 미만이다.
+	 */
 	@Lob
 	@Column(name = "response_body", length = 65_535)
 	private String responseBody;

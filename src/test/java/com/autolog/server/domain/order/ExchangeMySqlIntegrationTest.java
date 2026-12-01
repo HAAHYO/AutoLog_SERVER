@@ -24,7 +24,11 @@ import org.testcontainers.mysql.MySQLContainer;
  * 실제 MySQL 8에서 충전·시장가 매수를 실행한다. H2가 숨기는 차이(컬럼 타입, 길이)를 잡기 위한 테스트다.
  * Docker가 없으면 건너뛴다(로컬). CI(ubuntu-latest)에서는 실행된다.
  */
-@SpringBootTest(properties = "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver")
+// create-drop이면 JVM 종료 시 이미 내려간 컨테이너에 DROP을 시도해 에러 로그가 남으므로 create만 한다.
+@SpringBootTest(properties = {
+		"spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
+		"spring.jpa.hibernate.ddl-auto=create"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)

@@ -26,6 +26,10 @@ management:
     web:
       exposure:
         include: health, info
+  health:
+    redis:
+      # Redis를 쓰는 코드가 생기기 전까지(feat/rate-streaming) 끈다. 켜 두면 Redis가 없을 때 health 전체가 DOWN.
+      enabled: false
 
 # 시세 스트리밍(feat/rate-streaming) 전까지 쓰는 고정 시세. 기준율은 통화의 고시 단위당 원화(JPY는 100엔당).
 fx:
