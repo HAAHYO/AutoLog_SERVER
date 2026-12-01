@@ -52,4 +52,8 @@ tasks.named('test') {
 	useJUnitPlatform()
 	// 테스트 JVM은 짧게 살다 끝나므로 C2 최적화 컴파일이 시간만 쓴다. C1까지만 써서 스프링 컨텍스트 부팅을 줄인다.
 	jvmArgs '-XX:TieredStopAtLevel=1'
+	// Docker가 없어 Testcontainers 테스트가 건너뛰어지면 로그에 드러나도록 skip도 출력한다.
+	testLogging {
+		events 'skipped', 'failed'
+	}
 }
