@@ -33,7 +33,7 @@
 | POST | `/api/v1/orders/market` | 시장가 매수 `{"targetCurrency":"USD","krwAmount":"136500"}` | X-User-Id, Idempotency-Key | 201 |
 | GET | `/api/v1/rates/stream` | 실시간 시세 SSE. 연결 직후 `:connected` 주석과 통화별 현재 시세, 이후 틱마다 `event: rate` + `{"currency","baseRate","observedAt","source"}`, 15초마다 heartbeat 주석 | — | 200 (`text/event-stream`) |
 
-주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가)
+주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가). Accept가 맞지 않으면 본문 없이 406
 
 ## 기능 현황 (PRODUCT.md의 MVP 4단계)
 
