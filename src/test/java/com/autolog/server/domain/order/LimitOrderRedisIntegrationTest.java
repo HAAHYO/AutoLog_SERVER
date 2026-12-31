@@ -8,6 +8,7 @@ import com.autolog.server.domain.order.cache.LimitOrderIndex;
 import com.autolog.server.domain.order.dto.request.LimitBuyRequest;
 import com.autolog.server.domain.order.facade.LimitOrderFacade;
 import com.autolog.server.domain.order.repository.FxOrderRepository;
+import com.autolog.server.domain.order.scheduler.LimitOrderIndexResync;
 import com.autolog.server.domain.order.service.LimitOrderService;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.exception.BusinessException;
@@ -59,6 +60,9 @@ class LimitOrderRedisIntegrationTest {
 	private LimitOrderIndex index;
 
 	@Autowired
+	private LimitOrderIndexResync resync;
+
+	@Autowired
 	private AccountLock accountLock;
 
 	@Autowired
@@ -105,6 +109,26 @@ class LimitOrderRedisIntegrationTest {
 	}
 
 	@Test
+	void 재구축은_빠진_PENDING_주문을_넣고_종결_주문과_틀린_멤버를_뺀다() {
+		long userId = 9202L;
+		long pending = register(userId, "limit-1", "1210");
+		long cancelled = register(userId, "limit-2", "1220");
+		limitOrderService.cancel(userId, cancelled);
+		Long accountId = fxOrderRepository.findById(pending).orElseThrow().getAccount().getId();
+		String key = RedisKeys.buyOrders(CurrencyCode.USD);
+		// 커밋 뒤 ZADD가 실패한 것처럼 PENDING 주문을 빼고, 취소 뒤 ZREM이 실패한 것처럼 종결 주문과 옛 형식 멤버를 넣는다
+		redisTemplate.opsForZSet().remove(key, new IndexedOrder(pending, accountId).toMember());
+		redisTemplate.opsForZSet().add(key, new IndexedOrder(cancelled, accountId).toMember(), 1220.0);
+		redisTemplate.opsForZSet().add(key, "999999", 1230.0);
+
+		resync.resync();
+
+		assertThat(score(CurrencyCode.USD, pending)).isEqualTo(1210.0);
+		assertThat(score(CurrencyCode.USD, cancelled)).isNull();
+		assertThat(redisTemplate.opsForZSet().score(key, "999999")).isNull();
+	}
+
+	@Test
 	void Redisson_락은_같은_계좌를_한_번에_하나만_잡는다() throws Exception {
 		CountDownLatch held = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
@@ -129,6 +153,11 @@ class LimitOrderRedisIntegrationTest {
 		}
 		assertThat(pool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
 		assertThat(accountLock.executeWithLock(424242L, () -> "ok")).isEqualTo("ok");
+	}
+
+	private long register(long userId, String key, String targetRate) {
+		return limitOrderFacade.register(userId, key,
+				new LimitBuyRequest(CurrencyCode.USD, new BigDecimal("100000"), new BigDecimal(targetRate))).orderId();
 	}
 
 	private Double score(CurrencyCode currency, long orderId) {

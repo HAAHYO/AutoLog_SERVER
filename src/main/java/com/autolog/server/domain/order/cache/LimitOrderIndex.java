@@ -2,7 +2,10 @@ package com.autolog.server.domain.order.cache;
 
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 지정가 매수 주문의 매칭 인덱스 (Redis ZSet {@code fx:orders:buy:{CUR}}, member = {@link IndexedOrder}, score = 목표환율).
@@ -15,6 +18,15 @@ public interface LimitOrderIndex {
 	void add(IndexedOrder order, CurrencyCode currency, BigDecimal targetRate);
 
 	void remove(IndexedOrder order, CurrencyCode currency);
+
+	/** 재구축용: 지금 들어 있는 멤버 문자열 전부(형식이 틀린 것 포함) */
+	Set<String> members(CurrencyCode currency);
+
+	/** 재구축용: 한 번에 넣는다(이미 있으면 score만 덮어씀) */
+	void addAll(CurrencyCode currency, Map<IndexedOrder, BigDecimal> targetRates);
+
+	/** 재구축용: 멤버 문자열로 한 번에 뺀다 */
+	void removeMembers(CurrencyCode currency, Collection<String> members);
 
 	/**
 	 * 목표환율이 {@code appliedRate} 이상인 매수 주문을 최대 {@code limit}개 꺼낸다(조회와 제거가 원자적).

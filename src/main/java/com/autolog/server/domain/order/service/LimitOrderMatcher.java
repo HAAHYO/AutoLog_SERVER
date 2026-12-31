@@ -32,7 +32,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class LimitOrderMatcher {
 
-	/** 한 번에 꺼낼 후보 수와, 틱 하나에서 반복할 최대 횟수. 남은 후보는 다음 틱에서 꺼낸다. */
+	/** 한 번에 꺼낼 후보 수와, 틱 하나에서 반복할 최대 횟수(빈 결과 확인 포함). 남은 후보는 다음 틱에서 꺼낸다. */
 	static final int BATCH_SIZE = 100;
 	static final int MAX_BATCHES_PER_TICK = 10;
 
@@ -67,10 +67,11 @@ public class LimitOrderMatcher {
 		Instant now = Instant.now(clock);
 		for (int batch = 0; batch < MAX_BATCHES_PER_TICK; batch++) {
 			List<IndexedOrder> polled = index.pollReachable(snapshot.currency(), appliedRate, BATCH_SIZE);
-			polled.forEach(order -> publish(order, snapshot, now));
-			if (polled.size() < BATCH_SIZE) {
+			if (polled.isEmpty()) {
 				return;
 			}
+			// 형식이 틀린 멤버는 걸러진 뒤라 개수가 BATCH_SIZE보다 작아도 후보가 남았을 수 있다. 빈 결과가 나올 때까지 꺼낸다
+			polled.forEach(order -> publish(order, snapshot, now));
 		}
 	}
 

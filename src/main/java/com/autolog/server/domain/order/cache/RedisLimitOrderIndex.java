@@ -3,12 +3,17 @@ package com.autolog.server.domain.order.cache;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
@@ -39,6 +44,31 @@ public class RedisLimitOrderIndex implements LimitOrderIndex {
 	@Override
 	public void remove(IndexedOrder order, CurrencyCode currency) {
 		redisTemplate.opsForZSet().remove(RedisKeys.buyOrders(currency), order.toMember());
+	}
+
+	@Override
+	public Set<String> members(CurrencyCode currency) {
+		Set<String> members = redisTemplate.opsForZSet().range(RedisKeys.buyOrders(currency), 0, -1);
+		return members == null ? Set.of() : members;
+	}
+
+	@Override
+	public void addAll(CurrencyCode currency, Map<IndexedOrder, BigDecimal> targetRates) {
+		if (targetRates.isEmpty()) {
+			return;
+		}
+		Set<ZSetOperations.TypedTuple<String>> tuples = targetRates.entrySet().stream()
+				.map(e -> ZSetOperations.TypedTuple.of(e.getKey().toMember(), e.getValue().doubleValue()))
+				.collect(Collectors.toSet());
+		redisTemplate.opsForZSet().add(RedisKeys.buyOrders(currency), tuples);
+	}
+
+	@Override
+	public void removeMembers(CurrencyCode currency, Collection<String> members) {
+		if (members.isEmpty()) {
+			return;
+		}
+		redisTemplate.opsForZSet().remove(RedisKeys.buyOrders(currency), members.toArray());
 	}
 
 	@Override

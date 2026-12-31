@@ -13,7 +13,7 @@ public final class RedisKeys {
 		return "fx:rate:" + currency.name();
 	}
 
-	/** 통화의 지정가 매수 주문 ZSet: member = orderId, score = 목표환율 (후보 추출용, 최종 판정은 DB) */
+	/** 통화의 지정가 매수 주문 ZSet: member = {@code orderId:출금 계좌 id}(IndexedOrder), score = 목표환율 (후보 추출용, 최종 판정은 DB) */
 	public static String buyOrders(CurrencyCode currency) {
 		return "fx:orders:buy:" + currency.name();
 	}
