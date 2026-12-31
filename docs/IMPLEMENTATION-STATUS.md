@@ -1,26 +1,28 @@
 # 구현 현황 — 스펙 vs 코드
 
-> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-12-01 (시세 스트리밍)
+> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-12-31 (지정가 주문 등록·취소, 계좌 락)
 
 ## 현재 있는 것
 
 | 항목 | 위치 | 비고 |
 |------|------|------|
 | Spring Boot 4.2.0 / Java 17 프로젝트 | `build.gradle` | Web MVC, JPA, Validation, Actuator, Lombok — 4.2 유지로 결정 (Q1) |
-| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2. `no-infra`는 Redis·Kafka 없이 고정 시세로 실행 (`local,no-infra`) |
+| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2. `no-infra`는 Redis·Kafka 없이 고정 시세로 실행 (`local,no-infra`). test와 no-infra는 JVM 안 계좌 락(`fx.lock.provider=local`)을 쓰고 지정가 인덱스를 끈다(`fx.matching.enabled=false`) |
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 91개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), 시세 파이프라인 통합(`RateStreamingIntegrationTest`, Redis·Kafka) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 127개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
-| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x(+ `testcontainers-redis`) — Redis·Kafka는 시세 스트리밍에서 사용, Redisson·QueryDSL 매칭은 아직 |
+| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x(+ `testcontainers-redis`) — Redis·Kafka는 시세 스트리밍, Redis ZSet은 지정가 인덱스, Redisson은 계좌 락에서 사용. QueryDSL은 아직 안 씀 |
 | 하네스 | `AGENTS.md`, `CLAUDE.md`, `.claude/` | |
 | 도메인 패키지 | `domain/{rate,account,ledger,order,idempotency}` | 기능별 패키지 구조 |
 | 사용자 식별 (임시) | `global/web/CurrentUserId` | 인증(Q8) 전까지 `X-User-Id` 헤더 |
 | 금액 JSON 직렬화 | `global/config/JacksonConfig` | `BigDecimal` → plain string (#13) |
 | 시세 스트리밍 | `domain/rate/{messaging,cache,scheduler}`, `global/config/{KafkaTopics,RedisKeys,KafkaTopicConfig,SchedulingConfig}` | Mock Market → `fx-rate-topic`(키 = 통화) → 인스턴스별 컨슈머 그룹 → Redis `fx:rate:{CUR}` + SSE. 단일 인스턴스 전제(`@Scheduled`) |
+| 지정가 주문 등록·취소 | `domain/order/{cache,scheduler,facade,service}` | 등록 → (커밋 뒤) ZSet `fx:orders:buy:{CUR}`, 취소 → (커밋 뒤) ZREM, DB 기준 주기 재구축. 매칭·체결은 다음 묶음 |
+| 계좌 락 | `global/lock`, `global/config/RedissonConfig` | 출금 계좌 단위. Redisson(`lock:account:{id}`, wait 3초·lease 10초) 또는 JVM 안 락. 시장가 매수, 충전, 지정가 취소가 잡는다 |
 
 ## API
 
@@ -31,9 +33,13 @@
 | GET | `/api/v1/accounts` | 내 계좌 목록과 잔액 | X-User-Id | 200 |
 | POST | `/api/v1/accounts/deposits` | 모의 충전 (KRW) `{"amount":"50000"}` | X-User-Id, Idempotency-Key | 201 |
 | POST | `/api/v1/orders/market` | 시장가 매수 `{"targetCurrency":"USD","krwAmount":"136500"}` | X-User-Id, Idempotency-Key | 201 |
+| POST | `/api/v1/orders/limit` | 지정가 매수 등록 `{"targetCurrency":"USD","krwAmount":"1000000","targetRate":"1350"}`. KRW는 묶지 않음. (자동 체결은 다음 묶음) | X-User-Id, Idempotency-Key | 201 |
+| GET | `/api/v1/orders?cursor=&size=` | 내 주문 목록 (최신순, `size` 기본 20·최대 100, 응답 `nextCursor`가 null이면 마지막 페이지) | X-User-Id | 200 |
+| GET | `/api/v1/orders/{orderId}` | 주문 조회 (시장가·지정가) | X-User-Id | 200 |
+| POST | `/api/v1/orders/{orderId}/cancel` | 지정가 주문 취소 | X-User-Id | 200 |
 | GET | `/api/v1/rates/stream` | 실시간 시세 SSE. 연결 직후 `:connected` 주석과 통화별 현재 시세, 이후 틱마다 `event: rate` + `{"currency","baseRate","observedAt","source"}`, 15초마다 heartbeat 주석 | — | 200 (`text/event-stream`) |
 
-주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가). Accept가 맞지 않으면 본문 없이 406
+주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 404(`O004` 주문 없음, 다른 사용자의 주문 포함), 409(`I002` 같은 키 처리 중, `C004` 동시 수정, `A006` 같은 계좌 거래 처리 중, `O003` 이미 종결된 주문 취소), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가, `A007` 락 저장소 접속 불가). Accept가 맞지 않으면 본문 없이 406
 
 ## 기능 현황 (PRODUCT.md의 MVP 4단계)
 
@@ -51,11 +57,11 @@
 | ② | 적용환율 계산 (스프레드, 우대율) | **구현** (`AppliedRateCalculator`, `FxRoundingPolicy`) | — |
 | ② | 충전 (모의) | **구현** (`POST /api/v1/accounts/deposits`, KRW만) | — |
 | ② | 즉시 환전 (MARKET) | **구현** (`POST /api/v1/orders/market`, 매수만. 시세는 Redis 최신 시세, 10초 신선도 검사 — Q11) | 매도는 Q7 |
-| ③ | 지정가 주문 등록 / 조회 (`fx_orders`) | 미구현 | Q3 분할, Q5 취소·만료 |
+| ③ | 지정가 주문 등록 / 조회 / 취소 (`fx_orders`) | **구현** (매수만, 분할 없음 Q3, 취소만 Q5, hold 없음 Q6) + ZSet 인덱스 | 분할(Q3), 만료(Q5), 매도(Q7) |
 | ③ | ZSet 매칭 엔진 → `fx-order-matched` | 미구현 | Redis, Kafka, ① 시세 |
 | ③ | 체결 컨슈머 | 미구현 | ②, ③, ④ 락 |
 | ④ | `idempotency_keys` + `Idempotency-Key` 처리 | **구현** (사용자 범위 키, 실패 응답은 저장 안 함) | 보관 기간·정리(Q10) |
-| ④ | Redisson 계좌 락 + `@Version` | 미구현 | Redis |
+| ④ | Redisson 계좌 락 + `@Version` | **구현** (`global/lock`, 시장가·충전·취소에 적용) | — |
 | ④ | DLQ, 재시도, FAILED 처리, 알림 | 미구현 | Kafka |
 | ④ | 대사(Reconciliation) 쿼리 / API | 쿼리·서비스 **구현** (`LedgerReconciliationService`), API 미구현 | — |
 | — | k6 부하·동시성 테스트 | 미구현 | 위 기능 |
@@ -90,7 +96,8 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | `feat/exchange` | 3~4 | #6 | 모의 충전, 즉시 환전(MARKET) API, `idempotency_keys` + `Idempotency-Key` |
 | `chore/infra` | 5 | #7 | Docker Compose(MySQL, Redis, Kafka), QueryDSL·Redisson·Spring Kafka·Testcontainers 의존성 |
 | `feat/rate-streaming` | 6 | #8 | Mock Market, `fx-rate-topic`, Redis 최신 시세, SSE. Redis를 쓰기 시작하면 `application.yml`의 `management.health.redis.enabled: false`를 지운다 |
-| `feat/limit-order` | 7~9 | #9 | 지정가 주문, ZSet 매칭, `fx-order-matched` 체결 컨슈머, 분산 락, DLQ·FAILED |
+| `feat/limit-order-placement` | 7 | #9 | 지정가 주문 등록·조회·취소, ZSet 인덱스(AFTER_COMMIT), 계좌 분산 락 (파일 수가 많아 `feat/limit-order`에서 나눔, 2026-12-31) |
+| `feat/limit-order` | 8~9 | #9 | ZSet 매칭, `fx-order-matched` 체결 컨슈머, DLQ·FAILED |
 | `test/load` | 10 | #10 | 동시성 통합 테스트, k6 |
 | `feat/external-collector` | 11 | — | 외부 환율 API Collector (한국수출입은행 등) |
 | `chore/monitoring` | 11 | — | Prometheus/Grafana |
@@ -114,4 +121,4 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | 9 (#10) | 테스트 JVM이 C1 JIT만 씀 (`build.gradle`의 `-XX:TieredStopAtLevel=1`, 2026-12-01) | 지금은 테스트가 짧아 34~38초 → 13~14초로 빨라졌지만, 오래 도는 테스트는 C2 최적화가 없어 더 느려지고 타이밍이 운영 JVM과 달라짐 | 동시성 통합 테스트를 추가할 때 시간을 다시 재고, 느려지면 해당 태스크만 옵션을 빼거나 옵트인 프로퍼티로 바꿈 |
 | 10 | 시세 컨슈머 그룹이 인스턴스 기동마다 무작위(`autolog-rate-<UUID>`) | 모든 인스턴스가 모든 틱을 받기 위한 선택이지만, 재시작마다 고아 그룹이 브로커에 남음(오프셋 보관 기간 7일 뒤 정리). 그룹 목록·lag 모니터링이 지저분해짐 | 모니터링(`chore/monitoring`)이나 다중 인스턴스 배포 때 그룹 없이 파티션을 직접 할당하는 방식(`@TopicPartition`, 오프셋 커밋 안 함)이나 인스턴스 id 고정 그룹으로 바꿈 |
 | 11 | SSE 전송이 전용 스레드 하나에서 순차로 돎 | 느린 클라이언트 하나가 다른 구독자의 시세 전송을 늦출 수 있음(Kafka 컨슈머와 체결 시세 갱신은 막지 않음) | `test/load`에서 k6로 동시 접속을 재 보고, 필요하면 구독자별 대기열로 바꿈 |
-| 12 | `GlobalExceptionHandler`가 `HandlerMethodValidationException`(메서드 파라미터 제약), `MissingPathVariableException`을 따로 처리하지 않음. 파라미터 오류 응답(C001)에 파라미터 이름도 없음 | 지금은 해당 API가 없어 영향 없음. 생기면 500과 ERROR 로그 | `feat/limit-order`에서 첫 조회 API(`@RequestParam`, `@PathVariable`)를 만들 때 핸들러와 `errors` 필드를 함께 추가 (PR #22 셀프 리뷰) |
+| 12 | `GlobalExceptionHandler`가 `HandlerMethodValidationException`(메서드 파라미터 제약), `MissingPathVariableException`을 따로 처리하지 않음. 파라미터 오류 응답(C001)에 파라미터 이름도 없음 | 주문 조회 API는 파라미터 제약 애노테이션을 쓰지 않고 서비스 가드로 검사해서 영향 없음(타입 불일치는 400). 파라미터 제약을 처음 쓸 때 500이 됨 | 파라미터 제약을 처음 쓰는 API에서 핸들러와 `errors` 필드를 함께 추가 (PR #22 셀프 리뷰) |
