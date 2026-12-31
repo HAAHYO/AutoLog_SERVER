@@ -32,7 +32,9 @@ public class RedissonConfig {
 				.setAddress("redis://" + standalone.getHost() + ":" + standalone.getPort())
 				.setDatabase(standalone.getDatabase())
 				.setTimeout(TIMEOUT_MILLIS)
-				.setConnectTimeout(TIMEOUT_MILLIS);
+				.setConnectTimeout(TIMEOUT_MILLIS)
+				// 기본 재시도(3회, 1.5초 간격)면 Redis 장애 때 요청 스레드가 수 초씩 묶인다. 바로 503으로 돌려준다
+				.setRetryAttempts(0);
 		if (connectionDetails.getUsername() != null) {
 			server.setUsername(connectionDetails.getUsername());
 		}

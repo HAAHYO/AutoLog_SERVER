@@ -11,7 +11,7 @@
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 150개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 152개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
@@ -22,7 +22,7 @@
 | 금액 JSON 직렬화 | `global/config/JacksonConfig` | `BigDecimal` → plain string (#13) |
 | 시세 스트리밍 | `domain/rate/{messaging,cache,scheduler}`, `global/config/{KafkaTopics,RedisKeys,KafkaTopicConfig,SchedulingConfig}` | Mock Market → `fx-rate-topic`(키 = 통화) → 인스턴스별 컨슈머 그룹 → Redis `fx:rate:{CUR}` + SSE. 단일 인스턴스 전제(`@Scheduled`) |
 | 지정가 주문 | `domain/order/{cache,messaging,scheduler,facade,service}`, `global/config/{KafkaConsumerConfig,RedissonConfig}` | 등록 → (커밋 뒤) ZSet `fx:orders:buy:{CUR}` → 최신 시세 갱신마다 매칭 → `fx-order-matched`(키 = 출금 계좌) → 체결 컨슈머(계좌 락 + `@Version`) → COMPLETED / FAILED. 재시도 후 `fx-order-matched.DLT`. 흐름은 `docs/DOMAIN-MODEL.md` "체결 흐름" |
-| 계좌 락 | `global/lock` | 출금 계좌 단위. Redisson(`lock:account:{id}`, wait 3초·lease 10초) 또는 JVM 안 락. 시장가 매수, 충전, 지정가 체결·실패·취소가 같은 락을 잡는다 |
+| 계좌 락 | `global/lock`, `global/config/RedissonConfig` | 출금 계좌 단위. Redisson(`lock:account:{id}`, wait 3초·lease 10초, 재시도 0회) 또는 JVM 안 락. 잔액을 줄이는 시장가 매수와 지정가 체결·실패만 잡는다. 충전·취소는 `@Version`으로 충분해서 Redis 장애가 번지지 않게 잡지 않는다 |
 
 ## API
 
@@ -39,7 +39,7 @@
 | POST | `/api/v1/orders/{orderId}/cancel` | 지정가 주문 취소 | X-User-Id | 200 |
 | GET | `/api/v1/rates/stream` | 실시간 시세 SSE. 연결 직후 `:connected` 주석과 통화별 현재 시세, 이후 틱마다 `event: rate` + `{"currency","baseRate","observedAt","source"}`, 15초마다 heartbeat 주석 | — | 200 (`text/event-stream`) |
 
-주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 404(`O004` 주문 없음, 다른 사용자의 주문 포함), 409(`I002` 같은 키 처리 중, `C004` 동시 수정, `A006` 같은 계좌 거래 처리 중, `O003` 이미 종결된 주문 취소), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가, `A007` 락 저장소 접속 불가). Accept가 맞지 않으면 본문 없이 406
+주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 404(`O004` 주문 없음, 다른 사용자의 주문 포함), 409(`I002` 같은 키 처리 중, `C004` 동시 수정, `A006` 같은 계좌 거래 처리 중, `O003` 이미 종결된 주문 취소), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음, 지정가는 목표환율 기준으로 등록할 때 검사), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가, `A007` 락 저장소 접속 불가). Accept가 맞지 않으면 본문 없이 406
 
 ## 기능 현황 (PRODUCT.md의 MVP 4단계)
 
@@ -61,7 +61,7 @@
 | ③ | ZSet 매칭 엔진 → `fx-order-matched` | **구현** (`LimitOrderMatcher`, Lua로 원자적 후보 추출, DB 기준 주기 재구축) | — |
 | ③ | 체결 컨슈머 | **구현** (`OrderMatchedListener` → `LimitOrderExecutionFacade`, 적용환율 기준 재판정 Q12) | — |
 | ④ | `idempotency_keys` + `Idempotency-Key` 처리 | **구현** (사용자 범위 키, 실패 응답은 저장 안 함) | 보관 기간·정리(Q10) |
-| ④ | Redisson 계좌 락 + `@Version` | **구현** (`global/lock`, 시장가·충전에도 적용) | — |
+| ④ | Redisson 계좌 락 + `@Version` | **구현** (`global/lock`, 시장가 매수·지정가 체결에 적용) | — |
 | ④ | DLQ, 재시도, FAILED 처리, 알림 | **구현** (알림 제외. 2초 × 5회 → DLT → FAILED) | 알림 채널 미정 |
 | ④ | 대사(Reconciliation) 쿼리 / API | 쿼리·서비스 **구현** (`LedgerReconciliationService`), API 미구현 | — |
 | — | k6 부하·동시성 테스트 | 미구현 | 위 기능 |

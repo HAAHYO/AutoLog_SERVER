@@ -63,6 +63,6 @@ public class OrderController {
 	/** 지정가 주문 취소 (Q5). PENDING이 아니면 409. */
 	@PostMapping("/{orderId}/cancel")
 	public ResponseEntity<OrderResponse> cancel(@CurrentUserId Long userId, @PathVariable Long orderId) {
-		return ResponseEntity.ok(limitOrderFacade.cancel(userId, orderId));
+		return ResponseEntity.ok(limitOrderService.cancel(userId, orderId));
 	}
 }

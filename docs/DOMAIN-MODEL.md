@@ -126,7 +126,11 @@
 - **기존 MySQL DB에 수동 적용할 SQL** (`ddl-auto: update`는 네이티브 enum 상수 추가를 반영하지 않음. `closed_at` 컬럼과 인덱스는 자동으로 추가됨):
   ```sql
   ALTER TABLE fx_orders MODIFY status enum('PENDING','COMPLETED','FAILED','CANCELLED') NOT NULL;
+  -- 이 컬럼이 생기기 전에 체결된 시장가 주문은 closed_at이 NULL이다. 종결 주문에는 closedAt이 있다는 응답 계약에 맞춘다
+  UPDATE fx_orders SET closed_at = executed_at WHERE status = 'COMPLETED' AND closed_at IS NULL;
   ```
+- 지정가 등록은 **목표환율에서도 받을 외화가 0이면 422(`O002`)**로 거절합니다. 체결 때 적용환율은 목표환율 이하라서, 등록을 통과한 주문은 체결 때 금액이 0이 되지 않습니다.
+- 취소는 계좌 락을 잡지 않습니다. 체결과 동시에 일어나면 `fx_orders.version`이 늦게 커밋하는 쪽을 실패시킵니다(취소가 늦으면 409 `C004`, 체결이 늦으면 원장 전기까지 롤백).
 
 ### 상태 머신
 
@@ -164,7 +168,7 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 | `fx:rate:{CUR}` | Hash (구현됨) | `baseRate`(문자열), `observedAtMicros`(에포크 마이크로초), `source`. 저장된 관측 시각보다 과거이거나 같은 틱은 Lua 스크립트로 원자적으로 버림 (`LatestRateCache`) |
 | `fx:orders:buy:{CUR}` | ZSet (구현됨) | member = `{orderId}:{출금 계좌 id}`, score = target_rate. **매수 조건: 적용환율 ≤ target** → `ZRANGEBYSCORE key {적용환율} +inf` + `ZREM`을 Lua 하나로 (`RedisLimitOrderIndex`) |
 | `fx:orders:sell:{CUR}` | ZSet | **매도 조건: 현재환율 ≥ target** → `ZRANGEBYSCORE key -inf {현재환율}` (Q7) |
-| `lock:account:{accountId}` | Redisson lock (구현됨) | 출금 계좌 단위 분산 락. wait 3초, lease 10초 고정(watchdog 안 씀) |
+| `lock:account:{accountId}` | Redisson lock (구현됨) | 출금 계좌 단위 분산 락. wait 3초, lease 10초 고정(watchdog 안 씀). 잔액을 줄이는 작업(시장가 매수, 지정가 체결·실패)만 잡음. 충전·취소는 `@Version`에 맡김 |
 | `idem:{key}` | String (TTL) | 멱등성 빠른 경로 (DB가 최종 판정) |
 
 > ZSet의 score는 double입니다. 목표환율을 score로 쓰면 비교 정밀도가 double로 떨어지므로, **ZSet은 후보를 거르는 용도로만 쓰고, 체결 직전에 DB의 `BigDecimal` target_rate로 다시 비교**합니다. `BigDecimal → double` 변환은 크기 순서를 뒤집지 않으므로(단조) 목표환율 ≥ 적용환율인 주문은 빠짐없이 후보로 나오고, 같은 double로 반올림된 경계 주문만 잘못 섞일 수 있습니다(체결 판정에서 걸러 인덱스에 되돌림). 자세한 내용은 `kafka-redis-pipeline` 스킬을 참고하세요.
@@ -197,4 +201,4 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 ```
 
 - 알림(PRODUCT ④ "FAILED + 알림")은 채널이 정해지지 않아 아직 없습니다. 실패는 WARN 로그와 주문 조회 API의 `failureReason`으로 확인합니다.
-- 시장가 매수와 충전도 같은 계좌 락을 잡습니다(즉시 환전과 지정가 체결이 동시에 실행되어 잔액이 음수가 되는 것을 막음).
+- 시장가 매수도 같은 계좌 락을 잡습니다(즉시 환전과 지정가 체결이 동시에 실행되어 잔액이 음수가 되는 것을 막음). 충전과 취소는 잔액을 줄이지 않아 락 없이 `@Version`에 맡깁니다.

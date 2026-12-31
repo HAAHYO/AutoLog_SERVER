@@ -37,12 +37,7 @@ public class MarketBuyCalculator {
 		BigDecimal unit = currency.getRateUnit();
 		BigDecimal appliedRate = appliedRateCalculator.calculate(quote.baseRate(), quote.spreadRate(), preferentialRate, FxSide.BUY);
 
-		BigDecimal foreignAmount = FxRoundingPolicy.roundPayout(
-				krwAmount.multiply(unit).divide(appliedRate, INTERMEDIATE_SCALE, RoundingMode.DOWN), currency);
-		if (foreignAmount.signum() <= 0) {
-			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_SMALL,
-					"받을 외화가 0입니다: krwAmount=" + krwAmount + ", appliedRate=" + appliedRate);
-		}
+		BigDecimal foreignAmount = requirePayout(krwAmount, appliedRate, currency);
 		BigDecimal positionKrw = FxRoundingPolicy.roundPayout(
 				foreignAmount.multiply(quote.baseRate()).divide(unit, INTERMEDIATE_SCALE, RoundingMode.DOWN), CurrencyCode.KRW);
 		BigDecimal spreadKrw = krwAmount.subtract(positionKrw);
@@ -51,6 +46,20 @@ public class MarketBuyCalculator {
 			throw new BusinessException(ErrorCode.LEDGER_UNBALANCED, "스프레드 수익이 음수입니다: " + spreadKrw);
 		}
 		return new Result(appliedRate, foreignAmount, positionKrw, spreadKrw);
+	}
+
+	/**
+	 * 적용환율 {@code appliedRate}로 받을 외화(내림). 0이면 ORDER_AMOUNT_TOO_SMALL(422).
+	 * 지정가 등록은 목표환율로 미리 검사한다: 체결 때 적용환율은 목표환율 이하이므로 받을 외화는 그보다 작아지지 않는다.
+	 */
+	public BigDecimal requirePayout(BigDecimal krwAmount, BigDecimal appliedRate, CurrencyCode currency) {
+		BigDecimal foreignAmount = FxRoundingPolicy.roundPayout(
+				krwAmount.multiply(currency.getRateUnit()).divide(appliedRate, INTERMEDIATE_SCALE, RoundingMode.DOWN), currency);
+		if (foreignAmount.signum() <= 0) {
+			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_SMALL,
+					"받을 외화가 0입니다: krwAmount=" + krwAmount + ", appliedRate=" + appliedRate);
+		}
+		return foreignAmount;
 	}
 
 	public record Result(BigDecimal appliedRate, BigDecimal foreignAmount, BigDecimal positionKrw, BigDecimal spreadKrw) {

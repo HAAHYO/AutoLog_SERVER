@@ -8,6 +8,7 @@ import com.autolog.server.domain.order.cache.LimitOrderIndex;
 import com.autolog.server.domain.order.dto.request.LimitBuyRequest;
 import com.autolog.server.domain.order.facade.LimitOrderFacade;
 import com.autolog.server.domain.order.repository.FxOrderRepository;
+import com.autolog.server.domain.order.service.LimitOrderService;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
@@ -52,6 +53,9 @@ class LimitOrderRedisIntegrationTest {
 	private FxOrderRepository fxOrderRepository;
 
 	@Autowired
+	private LimitOrderService limitOrderService;
+
+	@Autowired
 	private LimitOrderIndex index;
 
 	@Autowired
@@ -67,7 +71,7 @@ class LimitOrderRedisIntegrationTest {
 				new LimitBuyRequest(CurrencyCode.USD, new BigDecimal("100000"), new BigDecimal("1200"))).orderId();
 		assertThat(score(CurrencyCode.USD, orderId)).isEqualTo(1200.0);
 
-		limitOrderFacade.cancel(userId, orderId);
+		limitOrderService.cancel(userId, orderId);
 
 		assertThat(score(CurrencyCode.USD, orderId)).isNull();
 	}

@@ -16,6 +16,7 @@ import com.autolog.server.domain.order.facade.LimitOrderExecutionFacade;
 import com.autolog.server.domain.order.facade.LimitOrderFacade;
 import com.autolog.server.domain.order.repository.FxOrderRepository;
 import com.autolog.server.domain.order.service.LimitOrderExecutionService.Outcome;
+import com.autolog.server.domain.order.service.LimitOrderService;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -45,6 +46,9 @@ class LimitOrderExecutionTest {
 
 	@Autowired
 	private LimitOrderFacade limitOrderFacade;
+
+	@Autowired
+	private LimitOrderService limitOrderService;
 
 	@Autowired
 	private LimitOrderExecutionFacade executionFacade;
@@ -158,7 +162,7 @@ class LimitOrderExecutionTest {
 		long userId = USER_SEQ.incrementAndGet();
 		deposit(userId, "200000");
 		long orderId = register(userId, "100000", "1400");
-		limitOrderFacade.cancel(userId, orderId);
+		limitOrderService.cancel(userId, orderId);
 
 		assertThat(execute(userId, orderId)).isEqualTo(Outcome.SKIPPED);
 
