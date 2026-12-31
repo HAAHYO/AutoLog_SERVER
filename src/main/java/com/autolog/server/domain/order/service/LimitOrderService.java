@@ -31,6 +31,7 @@ public class LimitOrderService {
 	private final IdempotencyService idempotencyService;
 	private final FxOrderRepository fxOrderRepository;
 	private final AccountRepository accountRepository;
+	private final MarketBuyCalculator buyCalculator;
 	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
@@ -38,6 +39,8 @@ public class LimitOrderService {
 	@Transactional
 	public OrderResponse register(Long userId, Long krwAccountId, String idemKey, LimitBuyRequest request) {
 		return idempotencyService.execute(userId, idemKey, request, OrderResponse.class, () -> {
+			// 목표환율에서도 받을 외화가 0이면 체결될 수 없는 주문이다. 받아 둔 뒤 나중에 FAILED로 만들지 않고 지금 거절한다
+			buyCalculator.requirePayout(request.krwAmount(), request.targetRate(), request.targetCurrency());
 			Account krwAccount = accountRepository.getReferenceById(krwAccountId);
 			FxOrder order = fxOrderRepository.saveAndFlush(FxOrder.limitBuy(userId, krwAccount, request.targetCurrency(),
 					request.targetRate(), request.krwAmount()));
@@ -48,8 +51,10 @@ public class LimitOrderService {
 	}
 
 	/**
-	 * 취소. 같은 계좌의 체결과 겹치지 않도록 계좌 락 안에서 불러야 한다({@code LimitOrderFacade}).
-	 * 이미 종결된 주문이면 409(ORDER_NOT_PENDING).
+	 * 취소. 이미 종결된 주문이면 409(ORDER_NOT_PENDING).
+	 *
+	 * <p>잔액을 바꾸지 않으므로 계좌 락을 잡지 않는다. 체결과 동시에 일어나면 fx_orders의 {@code @Version}이 늦게 커밋하는 쪽을
+	 * 실패시킨다: 취소가 늦으면 409(CONCURRENT_UPDATE, 다시 시도하면 O003), 체결이 늦으면 원장 전기까지 함께 롤백된다.
 	 */
 	@Transactional
 	public OrderResponse cancel(Long userId, Long orderId) {
@@ -78,12 +83,6 @@ public class LimitOrderService {
 		List<FxOrder> page = hasNext ? found.subList(0, pageSize) : found;
 		return new OrderListResponse(page.stream().map(OrderResponse::from).toList(),
 				hasNext ? page.get(page.size() - 1).getId() : null);
-	}
-
-	/** 계좌 락을 잡을 출금 계좌 id. 다른 사용자의 주문이면 404 */
-	public Long getDebitAccountId(Long userId, Long orderId) {
-		// LAZY 프록시의 id는 초기화 없이 읽힌다
-		return getOwnedOrder(userId, orderId).getAccount().getId();
 	}
 
 	/** 다른 사용자의 주문은 없는 것과 같게 404로 응답한다(존재 여부를 드러내지 않음). */

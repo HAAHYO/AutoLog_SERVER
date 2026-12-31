@@ -44,7 +44,7 @@ class LimitOrderApiTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.orderType").value("LIMIT"))
 				.andExpect(jsonPath("$.status").value("PENDING"))
-				.andExpect(jsonPath("$.targetRate").value("1360.5"))
+				.andExpect(jsonPath("$.targetRate").value("1360.50000000"))
 				.andExpect(jsonPath("$.krwAmount").value("100000"))
 				.andExpect(jsonPath("$.foreignAmount").doesNotExist())
 				.andExpect(jsonPath("$.executedAt").doesNotExist())
@@ -79,6 +79,29 @@ class LimitOrderApiTest {
 		limitBuy(userId, "limit-3", "KRW", "100000", "1")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("O001"));
+	}
+
+	@Test
+	void 목표환율에서도_받을_외화가_0이면_등록할_때_422로_거절한다() throws Exception {
+		long userId = USER_SEQ.incrementAndGet();
+
+		// 10원 / 1360원 = 0.0073… USD → 0.00 (내림)
+		limitBuy(userId, "limit-1", "USD", "10", "1360")
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("O002"));
+		orders(userId, null, null).andExpect(jsonPath("$.orders.length()").value(0));
+	}
+
+	@Test
+	void 조회해도_등록_응답과_같은_표기로_나간다() throws Exception {
+		long userId = USER_SEQ.incrementAndGet();
+		String registered = limitBuy(userId, "limit-1", "USD", "100000", "1360.5").andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		long orderId = ((Number) JsonPath.read(registered, "$.orderId")).longValue();
+
+		mockMvc.perform(get("/api/v1/orders/" + orderId).header("X-User-Id", userId))
+				.andExpect(jsonPath("$.targetRate").value("1360.50000000"))
+				.andExpect(jsonPath("$.krwAmount").value("100000"));
 	}
 
 	@Test
