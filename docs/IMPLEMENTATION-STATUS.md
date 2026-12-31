@@ -11,7 +11,7 @@
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 146개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 150개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |

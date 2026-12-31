@@ -89,6 +89,18 @@ class LimitOrderRedisIntegrationTest {
 	}
 
 	@Test
+	void 옛_형식_멤버는_꺼내면서_버리고_나머지는_돌려준다() {
+		CurrencyCode currency = CurrencyCode.EUR;
+		redisTemplate.delete(RedisKeys.buyOrders(currency));
+		redisTemplate.opsForZSet().add(RedisKeys.buyOrders(currency), "77", 1500.0);
+		index.add(new IndexedOrder(78L, 1L), currency, new BigDecimal("1500"));
+
+		assertThat(index.pollReachable(currency, new BigDecimal("1400"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(78L);
+		assertThat(redisTemplate.opsForZSet().zCard(RedisKeys.buyOrders(currency))).isZero();
+	}
+
+	@Test
 	void Redisson_락은_같은_계좌를_한_번에_하나만_잡는다() throws Exception {
 		CountDownLatch held = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);

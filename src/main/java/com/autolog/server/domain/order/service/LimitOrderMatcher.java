@@ -57,6 +57,9 @@ public class LimitOrderMatcher {
 			match(snapshot, appliedRate);
 		} catch (BusinessException | DataAccessException e) {
 			log.warn("Failed to match limit orders: {} - {}", snapshot.currency(), e.getMessage());
+		} catch (RuntimeException e) {
+			// 예상하지 못한 오류도 시세 수신(리스너 재시도로 같은 틱 반복)과 SSE를 멈추지 않게 여기서 끊는다
+			log.error("Unexpected error while matching limit orders: {}", snapshot.currency(), e);
 		}
 	}
 

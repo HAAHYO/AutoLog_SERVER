@@ -4,13 +4,16 @@ import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 /** Redis ZSet 매칭 인덱스 ({@code fx.matching.enabled=true}, 기본). */
+@Slf4j
 @Component
 @ConditionalOnProperty(prefix = "fx.matching", name = "enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
@@ -44,6 +47,16 @@ public class RedisLimitOrderIndex implements LimitOrderIndex {
 		List<String> members = redisTemplate.execute(POLL_REACHABLE, List.of(RedisKeys.buyOrders(currency)),
 				// Double.toString은 같은 double로 정확히 되읽히는 표기를 준다(ZADD가 저장한 score와 같은 기준으로 비교)
 				Double.toString(appliedRate.doubleValue()), String.valueOf(limit));
-		return members == null ? List.of() : members.stream().map(IndexedOrder::fromMember).toList();
+		if (members == null) {
+			return List.of();
+		}
+		return members.stream()
+				.map(member -> IndexedOrder.fromMember(member).or(() -> {
+					// 이미 ZREM으로 빠졌다. DB에 PENDING이면 재구축이 새 형식으로 다시 넣는다
+					log.warn("Dropped malformed limit order index member: {} - {}", currency, member);
+					return Optional.empty();
+				}))
+				.flatMap(Optional::stream)
+				.toList();
 	}
 }

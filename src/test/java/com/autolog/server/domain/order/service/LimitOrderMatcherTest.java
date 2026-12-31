@@ -95,6 +95,16 @@ class LimitOrderMatcherTest {
 		verify(publisher, times(2)).publish(any());
 	}
 
+	@Test
+	void 예상하지_못한_오류도_시세_수신으로_번지지_않는다() {
+		given(index.pollReachable(eq(CurrencyCode.USD), any(), anyInt()))
+				.willThrow(new StringIndexOutOfBoundsException("bad member"));
+
+		matcher.onLatestRateUpdated(tick("1350"));
+
+		verify(publisher, never()).publish(any());
+	}
+
 	private static LatestRateUpdated tick(String baseRate) {
 		return new LatestRateUpdated(new RateSnapshot(CurrencyCode.USD, new BigDecimal(baseRate), NOW, "TEST"));
 	}
