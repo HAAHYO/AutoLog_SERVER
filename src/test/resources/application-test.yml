@@ -22,3 +22,6 @@ fx:
   # Redis 없이 돈다. 계좌 락은 JVM 안 락으로 (Testcontainers 테스트는 redisson으로 켠다)
   lock:
     provider: local
+  # Redis 없이 돈다. 지정가 주문은 등록·조회·취소만 되고 체결되지 않는다
+  matching:
+    enabled: false

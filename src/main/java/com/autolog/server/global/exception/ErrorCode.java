@@ -32,6 +32,7 @@ public enum ErrorCode {
 	ORDER_CURRENCY_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "O001", "환전할 수 없는 통화입니다."),
 	ORDER_AMOUNT_TOO_SMALL(HttpStatus.UNPROCESSABLE_CONTENT, "O002", "환전 금액이 너무 작습니다."),
 	ORDER_NOT_PENDING(HttpStatus.CONFLICT, "O003", "이미 처리된 주문입니다."),
+	ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "O004", "주문을 찾을 수 없습니다."),
 
 	USER_ID_HEADER_INVALID(HttpStatus.BAD_REQUEST, "U001", "X-User-Id 헤더가 없거나 올바르지 않습니다."),
 

@@ -19,3 +19,5 @@ fx:
     enabled: false
   lock:
     provider: local
+  matching:
+    enabled: false
