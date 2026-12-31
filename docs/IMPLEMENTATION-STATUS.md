@@ -33,7 +33,7 @@
 | POST | `/api/v1/orders/market` | 시장가 매수 `{"targetCurrency":"USD","krwAmount":"136500"}` | X-User-Id, Idempotency-Key | 201 |
 | GET | `/api/v1/rates/stream` | 실시간 시세 SSE. 연결 직후 `:connected` 주석과 통화별 현재 시세, 이후 틱마다 `event: rate` + `{"currency","baseRate","observedAt","source"}`, 15초마다 heartbeat 주석 | — | 200 (`text/event-stream`) |
 
-주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가)
+주요 실패: 400(`C001` 입력, `U001` X-User-Id, `I001` Idempotency-Key, `O001` 통화), 409(`I002` 같은 키 처리 중, `C004` 동시 수정), 415(`C005` JSON이 아닌 Content-Type), 422(`A002` 잔액 부족, `A005` 잔액 한도 초과, `I003` 키 재사용, `O002` 금액 너무 작음), 503(`R002` 시세 없음, 10초 넘게 지난 시세, Redis 접속 불가). Accept가 맞지 않으면 본문 없이 406
 
 ## 기능 현황 (PRODUCT.md의 MVP 4단계)
 
@@ -114,3 +114,4 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | 9 (#10) | 테스트 JVM이 C1 JIT만 씀 (`build.gradle`의 `-XX:TieredStopAtLevel=1`, 2026-12-01) | 지금은 테스트가 짧아 34~38초 → 13~14초로 빨라졌지만, 오래 도는 테스트는 C2 최적화가 없어 더 느려지고 타이밍이 운영 JVM과 달라짐 | 동시성 통합 테스트를 추가할 때 시간을 다시 재고, 느려지면 해당 태스크만 옵션을 빼거나 옵트인 프로퍼티로 바꿈 |
 | 10 | 시세 컨슈머 그룹이 인스턴스 기동마다 무작위(`autolog-rate-<UUID>`) | 모든 인스턴스가 모든 틱을 받기 위한 선택이지만, 재시작마다 고아 그룹이 브로커에 남음(오프셋 보관 기간 7일 뒤 정리). 그룹 목록·lag 모니터링이 지저분해짐 | 모니터링(`chore/monitoring`)이나 다중 인스턴스 배포 때 그룹 없이 파티션을 직접 할당하는 방식(`@TopicPartition`, 오프셋 커밋 안 함)이나 인스턴스 id 고정 그룹으로 바꿈 |
 | 11 | SSE 전송이 전용 스레드 하나에서 순차로 돎 | 느린 클라이언트 하나가 다른 구독자의 시세 전송을 늦출 수 있음(Kafka 컨슈머와 체결 시세 갱신은 막지 않음) | `test/load`에서 k6로 동시 접속을 재 보고, 필요하면 구독자별 대기열로 바꿈 |
+| 12 | `GlobalExceptionHandler`가 `HandlerMethodValidationException`(메서드 파라미터 제약), `MissingPathVariableException`을 따로 처리하지 않음. 파라미터 오류 응답(C001)에 파라미터 이름도 없음 | 지금은 해당 API가 없어 영향 없음. 생기면 500과 ERROR 로그 | `feat/limit-order`에서 첫 조회 API(`@RequestParam`, `@PathVariable`)를 만들 때 핸들러와 `errors` 필드를 함께 추가 (PR #22 셀프 리뷰) |

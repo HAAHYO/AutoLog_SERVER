@@ -39,4 +39,23 @@ class FxRoundingPolicyTest {
 		assertThat(CurrencyCode.USD.fitsScale(new BigDecimal("10.12"))).isTrue();
 		assertThat(CurrencyCode.USD.fitsScale(new BigDecimal("10.123"))).isFalse();
 	}
+
+	@Test
+	void 환율이_DECIMAL_19_8_컬럼에_들어가는지_판별한다() {
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("1350.12345678"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("1350.123456780"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("99999999999.99999999"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("1E+3"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("1350.123456789"))).isFalse();
+		assertThat(FxRoundingPolicy.fitsRateColumn(new BigDecimal("100000000000"))).isFalse();
+	}
+
+	@Test
+	void 비율이_DECIMAL_7_6_컬럼에_들어가는지_판별한다() {
+		assertThat(FxRoundingPolicy.fitsRatioColumn(new BigDecimal("0.0175"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRatioColumn(new BigDecimal("0.017500"))).isTrue();
+		assertThat(FxRoundingPolicy.fitsRatioColumn(BigDecimal.ONE)).isTrue();
+		assertThat(FxRoundingPolicy.fitsRatioColumn(new BigDecimal("0.0175005"))).isFalse();
+		assertThat(FxRoundingPolicy.fitsRatioColumn(BigDecimal.TEN)).isFalse();
+	}
 }

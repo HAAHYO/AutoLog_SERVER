@@ -3,6 +3,7 @@ package com.autolog.server.domain.rate.cache;
 import com.autolog.server.domain.rate.service.RateSnapshot;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.money.CurrencyCode;
+import com.autolog.server.global.money.FxRoundingPolicy;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -49,7 +50,7 @@ public class LatestRateCache {
 		return saved != null && saved == 1L;
 	}
 
-	/** @return 저장된 시세. 없거나 필드가 빠졌거나 형식이 틀리면(수동 수정, 옛 형식) 없는 것으로 본다 */
+	/** @return 저장된 시세. 없거나 필드가 빠졌거나 형식·범위가 틀리면(수동 수정, 옛 형식) 없는 것으로 본다 */
 	public Optional<RateSnapshot> find(CurrencyCode currency) {
 		Map<Object, Object> hash = redisTemplate.opsForHash().entries(RedisKeys.latestRate(currency));
 		if (hash.isEmpty()) {
@@ -63,9 +64,15 @@ public class LatestRateCache {
 			return Optional.empty();
 		}
 		try {
+			BigDecimal rate = new BigDecimal((String) baseRate);
+			if (rate.signum() <= 0 || !FxRoundingPolicy.fitsRateColumn(rate)) {
+				// 체결 기록(fx_orders.base_rate)에 반올림 없이 남길 수 없는 값. 틱 수신 검증과 같은 기준이다(#21)
+				log.warn("Ignored out-of-range latest rate: {} - {}", currency, baseRate);
+				return Optional.empty();
+			}
 			return Optional.of(new RateSnapshot(
 					currency,
-					new BigDecimal((String) baseRate),
+					rate,
 					Instant.EPOCH.plus(Long.parseLong((String) observedAtMicros), ChronoUnit.MICROS),
 					(String) source));
 		} catch (NumberFormatException e) {

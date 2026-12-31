@@ -16,8 +16,30 @@ public final class FxRoundingPolicy {
 
 	public static final int RATE_SCALE = 8;
 	public static final int RATIO_SCALE = 6;
+	/** 환율 컬럼 DECIMAL(19,8)의 정수부 자릿수 */
+	private static final int RATE_INTEGER_DIGITS = 19 - RATE_SCALE;
+	/** 스프레드율·우대율 컬럼 DECIMAL(7,6)의 정수부 자릿수 */
+	private static final int RATIO_INTEGER_DIGITS = 7 - RATIO_SCALE;
 
 	private FxRoundingPolicy() {
+	}
+
+	/**
+	 * 환율(기준율, 적용환율)이 DECIMAL(19,8) 컬럼에 반올림 없이 들어가는지.
+	 * 넘치면 MySQL이 소수부를 조용히 반올림하거나(체결 재현 불가) 정수부 초과로 INSERT가 실패한다(#21).
+	 */
+	public static boolean fitsRateColumn(BigDecimal rate) {
+		return fits(rate, RATE_INTEGER_DIGITS, RATE_SCALE);
+	}
+
+	/** 스프레드율·우대율이 DECIMAL(7,6) 컬럼에 반올림 없이 들어가는지. */
+	public static boolean fitsRatioColumn(BigDecimal ratio) {
+		return fits(ratio, RATIO_INTEGER_DIGITS, RATIO_SCALE);
+	}
+
+	private static boolean fits(BigDecimal value, int integerDigits, int scale) {
+		BigDecimal stripped = value.stripTrailingZeros();
+		return stripped.scale() <= scale && stripped.precision() - stripped.scale() <= integerDigits;
 	}
 
 	public static BigDecimal roundRate(BigDecimal rate, FxSide side) {
