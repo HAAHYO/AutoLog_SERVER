@@ -1,17 +1,24 @@
 package com.autolog.server.global.exception;
 
 import com.autolog.server.global.web.RequestHeaders;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
@@ -57,6 +64,37 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(HttpMessageNotReadableException.class)
 	public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
 		return respond(ErrorCode.INVALID_INPUT, "요청 본문을 읽을 수 없습니다.");
+	}
+
+	/** 쿼리 파라미터·경로 변수 누락이나 타입 불일치(예: 숫자 자리에 문자). */
+	@ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+	public ResponseEntity<ErrorResponse> handleInvalidParameter(Exception e) {
+		return respond(ErrorCode.INVALID_INPUT);
+	}
+
+	/** JSON 본문을 받는 엔드포인트에 Content-Type이 없거나 JSON이 아닌 경우. */
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
+		return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+	}
+
+	/**
+	 * Accept 헤더에 맞는 응답 형식이 없는 경우(예: SSE 스트림을 application/json으로 요청).
+	 * 클라이언트가 받을 수 있는 형식을 모르므로 본문 없이 406만 준다.
+	 */
+	@ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+	public ResponseEntity<Void> handleMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException e) {
+		return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).build();
+	}
+
+	/**
+	 * 클라이언트가 끊긴 뒤 비동기 응답(SSE)에 쓰려다 난 실패. 정상적인 연결 종료라서 catch-all(500, ERROR 로그)로 보내지 않는다.
+	 * 응답은 이미 쓸 수 없으므로 아무것도 쓰지 않는다. void 핸들러가 응답을 처리한 것으로 인정되려면
+	 * {@link HttpServletResponse} 인자가 있어야 한다(없으면 뷰 렌더링을 시도한다).
+	 */
+	@ExceptionHandler(AsyncRequestNotUsableException.class)
+	public void handleAsyncRequestNotUsable(AsyncRequestNotUsableException e, HttpServletResponse response) {
+		log.debug("Async response no longer usable (client disconnected): {}", e.getMessage());
 	}
 
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
