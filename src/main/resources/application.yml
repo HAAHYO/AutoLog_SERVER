@@ -21,8 +21,8 @@ spring:
   task:
     scheduling:
       pool:
-        # Mock Market(Kafka send가 막힐 수 있음)과 SSE heartbeat가 서로를 밀지 않게 한다 (기본 1)
-        size: 2
+        # Mock Market(Kafka send가 막힐 수 있음), SSE heartbeat, 지정가 인덱스 재구축이 서로를 밀지 않게 한다 (기본 1)
+        size: 3
   jpa:
     open-in-view: false
     properties:
@@ -64,6 +64,17 @@ fx:
     # seed: 42  # 고정하면 같은 시세 흐름이 재현된다
     volatility: "0.0005"
     max-deviation: "0.05"
+  matching:
+    # 지정가 매칭(Redis ZSet). 끄면 지정가 주문은 등록·조회·취소만 되고 체결되지 않는다
+    enabled: true
+    # DB의 PENDING 지정가 주문으로 ZSet을 다시 채우는 주기 (앱 시작 때도 한 번)
+    resync-interval: PT5M
+  lock:
+    # redisson: Redis 분산 락(여러 인스턴스) / local: JVM 안 락(단일 인스턴스, 테스트, no-infra)
+    provider: redisson
+    wait-time: PT3S
+    # 고정 lease (watchdog 안 씀). 처리 도중 만료되면 @Version이 막는다
+    lease-time: PT10S
   sse:
     timeout: PT30M
     heartbeat-interval: PT15S

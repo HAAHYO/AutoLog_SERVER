@@ -96,46 +96,56 @@
 
 > 위 표에서 "사용자 계정은 DEBIT이 출금"이라는 부호 관례는 기획 원안(원화 출금 = DEBIT)을 따랐습니다. 회계상 자산 관점과는 반대이므로, 구현할 때 관례를 하나로 확정하고 여기에 적습니다.
 
-## fx_orders (구현됨: 시장가 매수)
+## fx_orders (구현됨: 시장가 매수, 지정가 매수 등록·취소)
 
 | 컬럼 | 타입 | 비고 |
 |------|------|------|
 | id | BIGINT PK | |
-| user_id | BIGINT | 인덱스 `(user_id, id)` |
+| user_id | BIGINT | 인덱스 `(user_id, id)`(목록 cursor), `(status, order_type)`(인덱스 재구축) |
 | account_id | BIGINT FK | 출금 계좌(매수면 KRW) |
 | order_type | VARCHAR(10) | MARKET / LIMIT |
 | side | VARCHAR(4) | BUY (SELL은 Q7 결정 후) |
 | target_currency | ENUM | 원안에 없던 컬럼(추가함) |
 | target_rate | DECIMAL(19,8) NULL | LIMIT만. MARKET은 NULL |
 | krw_amount | DECIMAL(19,4) | |
-| status | VARCHAR(20) | PENDING / COMPLETED / FAILED |
+| status | ENUM (MySQL, Hibernate 기본) | PENDING / COMPLETED / FAILED / CANCELLED. **상수를 추가하면 수동 ALTER** (아래) |
 | failure_reason | VARCHAR(50) NULL | FAILED일 때 사유 |
 | base_rate, applied_rate | DECIMAL(19,8) NULL | 체결 시 기준율·적용환율 |
 | spread_rate, preferential_rate | DECIMAL(7,6) NULL | 체결 시 스프레드율·우대율 |
 | rate_source, rate_observed_at | VARCHAR(30), DATETIME(6) NULL | 체결에 쓴 시세의 출처와 관측 시각 |
 | foreign_amount | DECIMAL(19,4) NULL | 받은 외화 |
 | tx_group_id | VARCHAR(36) NULL UNIQUE | 체결 원장 묶음. 같은 주문이 두 번 전기되지 않게 함 |
-| executed_at | DATETIME(6) NULL | |
+| executed_at | DATETIME(6) NULL | 체결 시각 |
+| closed_at | DATETIME(6) NULL | 종결(COMPLETED, FAILED, CANCELLED) 시각. PENDING이면 NULL |
 | version | BIGINT | `@Version` |
 
 - 시장가 매수는 한 트랜잭션에서 원장 전기(5줄, 스프레드 수익이 0이면 4줄) → 주문 생성·`complete()`·INSERT 순서로 합니다. 주문 INSERT를 전기 뒤에 두는 이유는, `fx_orders` → `accounts` 외래키의 공유 락이 계좌 UPDATE보다 먼저 걸리면 MySQL 데드락이 나기 때문입니다. 잔액이 부족하면 트랜잭션 전체가 롤백되어 **주문 행이 남지 않습니다**(즉시 주문이라 FAILED를 남기지 않음, 응답 422).
 - 금액 계산은 `MarketBuyCalculator`: 외화 = krwAmount × rateUnit / 적용환율(내림), 포지션 KRW = 외화 × 기준율 / rateUnit(내림), 스프레드 수익 = 나머지.
 - 멱등성 키는 `fx_orders`가 아니라 `idempotency_keys`에서 관리합니다.
+- 지정가 매수: 등록할 때 KRW를 묶지 않고(Q6) PENDING으로 저장합니다. 입금받을 외화 계좌는 등록할 때 미리 엽니다(체결은 요청 밖 컨슈머에서 일어나므로). 체결 조건은 **적용환율 ≤ 목표환율**(같으면 체결, Q12)이고, 판정은 BigDecimal끼리 합니다(`FxOrder.isTargetReached`). 매칭과 체결은 다음 묶음(`feat/limit-order`)입니다.
+- **기존 MySQL DB에 수동 적용할 SQL** (`ddl-auto: update`는 네이티브 enum 상수 추가를 반영하지 않음. `closed_at` 컬럼과 인덱스는 자동으로 추가됨):
+  ```sql
+  ALTER TABLE fx_orders MODIFY status enum('PENDING','COMPLETED','FAILED','CANCELLED') NOT NULL;
+  -- 이 컬럼이 생기기 전에 체결된 시장가 주문은 closed_at이 NULL이다. 종결 주문에는 closedAt이 있다는 응답 계약에 맞춘다
+  UPDATE fx_orders SET closed_at = executed_at WHERE status = 'COMPLETED' AND closed_at IS NULL;
+  ```
+- 지정가 등록은 **목표환율에서도 받을 외화가 0이면 422(`O002`)**로 거절합니다. 체결 때 적용환율은 목표환율 이하라서, 등록을 통과한 주문은 체결 때 금액이 0이 되지 않습니다.
+- 취소는 계좌 락을 잡지 않습니다. 체결과 동시에 일어나면 `fx_orders.version`이 늦게 커밋하는 쪽을 실패시킵니다(취소가 늦으면 409 `C004`, 체결이 늦으면 원장 전기까지 롤백).
 
 ### 상태 머신
 
 ```
-MARKET: 생성 즉시 체결 시도 → COMPLETED | FAILED
+MARKET: 생성과 같은 트랜잭션에서 COMPLETED (실패하면 롤백되어 행이 남지 않음)
 
 LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
            ├────(체결 최종 실패: 잔액 부족 등)──▶ FAILED
-           ├────(사용자 취소)─────────────────▶ CANCELLED   ← Q5
-           └────(만료)────────────────────────▶ EXPIRED     ← Q5
+           ├────(사용자 취소, Q5)─────────────▶ CANCELLED
+           └────(만료)────────────────────────▶ EXPIRED     ← 나중에 (Q5)
 ```
 
 - 종결 상태에서는 전이를 허용하지 않습니다(409).
-- 전이는 엔티티 메서드로만 합니다: `complete(rate, txGroupId, now)`, `fail(reason, now)`, `cancel(now)`
-- **분할 매수(Q3)**: 분할을 도입하면 `fx_orders` 1건 아래에 `fx_order_tranches`(회차별 목표환율, 금액, 상태) 테이블을 두고, **ZSet 멤버와 체결의 단위를 회차(tranche)로** 하는 구조를 권장합니다. 주문의 상태는 회차 상태들을 모아 결정합니다(PARTIALLY_COMPLETED 추가 검토).
+- 전이는 엔티티 메서드로만 합니다: `complete(execution, now)`, `fail(reason, now)`, `cancel(now)`. 셋 다 `closed_at`을 함께 기록합니다.
+- **분할 매수(Q3)**: 이번에는 분할 없음(주문 1건 = 체결 1회). 분할을 도입하면 `fx_orders` 1건 아래에 `fx_order_tranches`(회차별 목표환율, 금액, 상태) 테이블을 두고, **ZSet 멤버와 체결의 단위를 회차(tranche)로** 하는 구조를 권장합니다. 주문의 상태는 회차 상태들을 모아 결정합니다(PARTIALLY_COMPLETED 추가 검토).
 
 ## idempotency_keys (구현됨)
 
@@ -156,9 +166,9 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 | 키 | 타입 | 내용 |
 |----|------|------|
 | `fx:rate:{CUR}` | Hash (구현됨) | `baseRate`(문자열), `observedAtMicros`(에포크 마이크로초), `source`. 저장된 관측 시각보다 과거이거나 같은 틱은 Lua 스크립트로 원자적으로 버림 (`LatestRateCache`) |
-| `fx:orders:buy:{CUR}` | ZSet | member = orderId(또는 trancheId), score = target_rate. **매수 조건: 현재환율 ≤ target** → `ZRANGEBYSCORE key {현재환율} +inf` |
+| `fx:orders:buy:{CUR}` | ZSet (구현됨) | member = orderId, score = target_rate. 등록 커밋 뒤 `ZADD`, 취소 커밋 뒤 `ZREM`, 앱 시작 때와 5분마다 DB의 PENDING 주문으로 재구축. **매수 조건: 적용환율 ≤ target** → `ZRANGEBYSCORE key {적용환율} +inf` + `ZREM`을 Lua 하나로 (`RedisLimitOrderIndex`) |
 | `fx:orders:sell:{CUR}` | ZSet | **매도 조건: 현재환율 ≥ target** → `ZRANGEBYSCORE key -inf {현재환율}` (Q7) |
-| `lock:account:{accountId}` | Redisson lock | 계좌 단위 분산 락 |
+| `lock:account:{accountId}` | Redisson lock (구현됨) | 출금 계좌 단위 분산 락. wait 3초, lease 10초 고정(watchdog 안 씀). 잔액을 줄이는 작업(시장가 매수, 다음 묶음의 지정가 체결)만 잡음. 충전·취소는 `@Version`에 맡김 |
 | `idem:{key}` | String (TTL) | 멱등성 빠른 경로 (DB가 최종 판정) |
 
 > ZSet의 score는 double입니다. 목표환율을 score로 쓰면 비교 정밀도가 double로 떨어지므로, **ZSet은 후보를 거르는 용도로만 쓰고, 체결 직전에 DB의 `BigDecimal` target_rate로 다시 비교**합니다. 자세한 내용은 `kafka-redis-pipeline` 스킬을 참고하세요.

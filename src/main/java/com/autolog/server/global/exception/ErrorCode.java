@@ -19,6 +19,8 @@ public enum ErrorCode {
 	INSUFFICIENT_BALANCE(HttpStatus.UNPROCESSABLE_CONTENT, "A002", "잔액이 부족합니다."),
 	SYSTEM_ACCOUNT_MISSING(HttpStatus.INTERNAL_SERVER_ERROR, "A003", "서버 내부 오류가 발생했습니다."),
 	BALANCE_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "A005", "계좌 잔액 한도를 넘습니다."),
+	ACCOUNT_LOCK_TIMEOUT(HttpStatus.CONFLICT, "A006", "같은 계좌의 다른 거래가 처리 중입니다. 잠시 후 다시 시도해 주세요."),
+	ACCOUNT_LOCK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "A007", "지금은 거래를 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 
 	LEDGER_UNBALANCED(HttpStatus.INTERNAL_SERVER_ERROR, "L001", "원장 처리 중 오류가 발생했습니다."),
 	LEDGER_INVALID_ENTRY(HttpStatus.INTERNAL_SERVER_ERROR, "L002", "원장 처리 중 오류가 발생했습니다."),
@@ -30,6 +32,7 @@ public enum ErrorCode {
 	ORDER_CURRENCY_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "O001", "환전할 수 없는 통화입니다."),
 	ORDER_AMOUNT_TOO_SMALL(HttpStatus.UNPROCESSABLE_CONTENT, "O002", "환전 금액이 너무 작습니다."),
 	ORDER_NOT_PENDING(HttpStatus.CONFLICT, "O003", "이미 처리된 주문입니다."),
+	ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "O004", "주문을 찾을 수 없습니다."),
 
 	USER_ID_HEADER_INVALID(HttpStatus.BAD_REQUEST, "U001", "X-User-Id 헤더가 없거나 올바르지 않습니다."),
 

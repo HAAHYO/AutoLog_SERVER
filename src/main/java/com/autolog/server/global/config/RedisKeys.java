@@ -12,4 +12,14 @@ public final class RedisKeys {
 	public static String latestRate(CurrencyCode currency) {
 		return "fx:rate:" + currency.name();
 	}
+
+	/** 통화의 지정가 매수 주문 ZSet: member = orderId, score = 목표환율 (후보 추출용, 최종 판정은 DB) */
+	public static String buyOrders(CurrencyCode currency) {
+		return "fx:orders:buy:" + currency.name();
+	}
+
+	/** 계좌 단위 분산 락 (Redisson) */
+	public static String accountLock(Long accountId) {
+		return "lock:account:" + accountId;
+	}
 }
