@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * 시장가 매수(KRW → 외화) 금액 계산. 단수 차이가 항상 회사(스프레드 수익) 쪽에 남도록 한다.
+ * 매수(KRW → 외화) 금액 계산. 시장가와 지정가 체결이 함께 쓴다. 단수 차이가 항상 회사(스프레드 수익) 쪽에 남도록 한다.
  *
  * <pre>
  * 외화 수령액   = krwAmount × rateUnit / 적용환율       (고객이 받는 금액 → 내림)
