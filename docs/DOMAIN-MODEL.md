@@ -193,7 +193,10 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
      d. 락 해제   ← 커밋 "후"
 6. 실패 분류
      - 잔액 부족·잔액 한도·금액 너무 작음: 재시도 없이 같은 락 안 새 트랜잭션에서 FAILED(사유 = ErrorCode 이름)
-     - 그 밖(락 대기 초과, @Version 충돌, DB 오류): 2초 × 5회 재시도 → fx-order-matched.DLT (같은 파티션 번호)
+     - 그 밖의 예외: 2초 × 5회 재시도 → 재시도를 다 쓰면 원인으로 나눈다 (OrderMatchedRecoverer, PRODUCT Q13)
+         · 인프라 원인(락 대기 초과 A006, 락 저장소 장애 A007, @Version·DB 락 충돌, DB 접속·일시 오류):
+           DLT로 보내지 않는다. 주문은 PENDING 그대로, 재구축(7)이 인덱스에 다시 넣어 다음 매칭을 기다린다
+         · 그 밖(입금 계좌 없음 같은 버그): fx-order-matched.DLT (같은 파티션 번호)
      - DLT 컨슈머: PENDING이면 FAILED(EXECUTION_RETRY_EXHAUSTED), 이미 종결이면 그대로
      - 읽을 수 없는 메시지: 재시도 없이 DLT → DLT에서도 못 읽으면 ERROR 로그만
 7. 인덱스 정합성 (LimitOrderIndexResync, 앱 시작 때와 5분마다): ZSet 멤버를 먼저 읽고 → DB의 PENDING 지정가 주문을 읽어 →
