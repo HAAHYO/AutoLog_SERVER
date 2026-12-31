@@ -2,6 +2,7 @@ package com.autolog.server.domain.rate.service;
 
 import com.autolog.server.domain.rate.cache.LatestRateCache;
 import com.autolog.server.global.money.CurrencyCode;
+import com.autolog.server.global.money.FxRoundingPolicy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,6 +50,8 @@ public class RateStreamService {
 				&& snapshot.currency() != CurrencyCode.KRW
 				&& snapshot.baseRate() != null
 				&& snapshot.baseRate().signum() > 0
+				// 체결 기록(fx_orders.base_rate)에 반올림 없이 남길 수 있는 값만 받는다(#21)
+				&& FxRoundingPolicy.fitsRateColumn(snapshot.baseRate())
 				&& snapshot.observedAt() != null
 				&& !snapshot.observedAt().isAfter(Instant.now(clock).plus(MAX_CLOCK_SKEW))
 				&& snapshot.source() != null;

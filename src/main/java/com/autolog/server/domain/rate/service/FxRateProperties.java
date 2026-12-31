@@ -1,6 +1,7 @@
 package com.autolog.server.domain.rate.service;
 
 import com.autolog.server.global.money.CurrencyCode;
+import com.autolog.server.global.money.FxRoundingPolicy;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
@@ -25,10 +26,29 @@ public record FxRateProperties(
 		Duration maxAge
 ) {
 
+	/**
+	 * 값이 체결 기록 컬럼(fx_orders.base_rate, spread_rate, preferential_rate)에 반올림 없이 들어가는지 확인한다(#21).
+	 * 설정 오류이므로 요청 시점이 아니라 앱 시작 시점에 실패시킨다(바인딩 실패로 컨텍스트가 뜨지 않음).
+	 */
 	public FxRateProperties {
 		baseRates = baseRates == null ? Map.of() : Map.copyOf(baseRates);
 		spreadRates = spreadRates == null ? Map.of() : Map.copyOf(spreadRates);
 		defaultPreferentialRate = defaultPreferentialRate == null ? BigDecimal.ZERO : defaultPreferentialRate;
 		maxAge = maxAge == null ? Duration.ofSeconds(10) : maxAge;
+
+		baseRates.forEach((currency, rate) -> require(rate.signum() > 0 && FxRoundingPolicy.fitsRateColumn(rate),
+				"fx.rate.base-rates." + currency + "는 0보다 크고 DECIMAL(19,8)에 들어가야 합니다: " + rate));
+		spreadRates.forEach((currency, rate) -> require(
+				rate.signum() >= 0 && rate.compareTo(BigDecimal.ONE) < 0 && FxRoundingPolicy.fitsRatioColumn(rate),
+				"fx.rate.spread-rates." + currency + "는 0 이상 1 미만, 소수 6자리 이내여야 합니다: " + rate));
+		require(defaultPreferentialRate.signum() >= 0 && defaultPreferentialRate.compareTo(BigDecimal.ONE) <= 0
+						&& FxRoundingPolicy.fitsRatioColumn(defaultPreferentialRate),
+				"fx.rate.default-preferential-rate는 0 이상 1 이하, 소수 6자리 이내여야 합니다: " + defaultPreferentialRate);
+	}
+
+	private static void require(boolean condition, String message) {
+		if (!condition) {
+			throw new IllegalArgumentException(message);
+		}
 	}
 }

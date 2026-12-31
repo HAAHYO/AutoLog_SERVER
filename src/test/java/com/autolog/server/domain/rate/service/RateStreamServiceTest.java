@@ -57,6 +57,16 @@ class RateStreamServiceTest {
 	}
 
 	@Test
+	void 체결_기록_컬럼에_반올림_없이_들어가지_않는_기준율은_버린다() {
+		streamService.onTick(usd("1350.123456789", T0));
+		streamService.onTick(usd("100000000000", T0));
+		verify(cache, never()).saveIfNewer(any());
+
+		streamService.onTick(usd("1350.12345678", T0));
+		verify(cache).saveIfNewer(any());
+	}
+
+	@Test
 	void 관측_시각이_허용_오차보다_미래인_틱은_버린다() {
 		Instant now = T0.plusSeconds(10);
 
