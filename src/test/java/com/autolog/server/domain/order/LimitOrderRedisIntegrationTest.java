@@ -3,9 +3,11 @@ package com.autolog.server.domain.order;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.autolog.server.domain.order.cache.IndexedOrder;
 import com.autolog.server.domain.order.cache.LimitOrderIndex;
 import com.autolog.server.domain.order.dto.request.LimitBuyRequest;
 import com.autolog.server.domain.order.facade.LimitOrderFacade;
+import com.autolog.server.domain.order.repository.FxOrderRepository;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
@@ -47,6 +49,9 @@ class LimitOrderRedisIntegrationTest {
 	private LimitOrderFacade limitOrderFacade;
 
 	@Autowired
+	private FxOrderRepository fxOrderRepository;
+
+	@Autowired
 	private LimitOrderIndex index;
 
 	@Autowired
@@ -71,14 +76,16 @@ class LimitOrderRedisIntegrationTest {
 	void 인덱스는_적용환율_이상을_목표로_한_주문만_한_번씩_꺼낸다() {
 		CurrencyCode currency = CurrencyCode.JPY;
 		redisTemplate.delete(RedisKeys.buyOrders(currency));
-		index.add(1L, currency, new BigDecimal("920.96896"));
-		index.add(2L, currency, new BigDecimal("920.96895999"));
-		index.add(3L, currency, new BigDecimal("950"));
+		index.add(new IndexedOrder(1L, 1L), currency, new BigDecimal("920.96896"));
+		index.add(new IndexedOrder(2L, 1L), currency, new BigDecimal("920.96895999"));
+		index.add(new IndexedOrder(3L, 1L), currency, new BigDecimal("950"));
 
 		// 경계(같음)는 꺼내고, 1e-8 작은 것은 남긴다
-		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100)).containsExactly(1L, 3L);
+		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(1L, 3L);
 		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100)).isEmpty();
-		assertThat(index.pollReachable(currency, new BigDecimal("900"), 100)).containsExactly(2L);
+		assertThat(index.pollReachable(currency, new BigDecimal("900"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(2L);
 	}
 
 	@Test
@@ -109,7 +116,9 @@ class LimitOrderRedisIntegrationTest {
 	}
 
 	private Double score(CurrencyCode currency, long orderId) {
-		return redisTemplate.opsForZSet().score(RedisKeys.buyOrders(currency), Long.toString(orderId));
+		Long accountId = fxOrderRepository.findById(orderId).orElseThrow().getAccount().getId();
+		return redisTemplate.opsForZSet().score(RedisKeys.buyOrders(currency),
+				new IndexedOrder(orderId, accountId).toMember());
 	}
 
 	private static void awaitQuietly(CountDownLatch latch) {

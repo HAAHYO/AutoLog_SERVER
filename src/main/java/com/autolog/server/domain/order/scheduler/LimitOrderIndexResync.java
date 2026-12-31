@@ -1,5 +1,6 @@
 package com.autolog.server.domain.order.scheduler;
 
+import com.autolog.server.domain.order.cache.IndexedOrder;
 import com.autolog.server.domain.order.cache.LimitOrderIndex;
 import com.autolog.server.domain.order.entity.FxOrder;
 import com.autolog.server.domain.order.entity.OrderStatus;
@@ -34,7 +35,8 @@ public class LimitOrderIndexResync {
 		List<FxOrder> pending = fxOrderRepository.findAllByOrderTypeAndStatusOrderByIdAsc(OrderType.LIMIT,
 				OrderStatus.PENDING);
 		try {
-			pending.forEach(order -> index.add(order.getId(), order.getTargetCurrency(), order.getTargetRate()));
+			pending.forEach(order -> index.add(new IndexedOrder(order.getId(), order.getAccount().getId()),
+					order.getTargetCurrency(), order.getTargetRate()));
 			log.debug("Limit order index resynced: {} pending orders", pending.size());
 		} catch (DataAccessException e) {
 			log.warn("Failed to resync limit order index: {}", e.getMessage());

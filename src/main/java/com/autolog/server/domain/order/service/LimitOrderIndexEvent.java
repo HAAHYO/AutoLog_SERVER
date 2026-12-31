@@ -1,5 +1,7 @@
 package com.autolog.server.domain.order.service;
 
+import com.autolog.server.domain.order.cache.IndexedOrder;
+import com.autolog.server.domain.order.entity.FxOrder;
 import com.autolog.server.global.money.CurrencyCode;
 import java.math.BigDecimal;
 
@@ -9,15 +11,28 @@ import java.math.BigDecimal;
  */
 public sealed interface LimitOrderIndexEvent {
 
-	Long orderId();
+	IndexedOrder order();
 
 	CurrencyCode currency();
 
+	static IndexedOrder member(FxOrder order) {
+		// LAZY 프록시의 id는 초기화 없이 읽힌다
+		return new IndexedOrder(order.getId(), order.getAccount().getId());
+	}
+
 	/** 인덱스에 넣는다: 등록, 또는 꺼냈지만 지금은 체결 조건이 아니어서 되돌림 */
-	record Indexed(Long orderId, CurrencyCode currency, BigDecimal targetRate) implements LimitOrderIndexEvent {
+	record Indexed(IndexedOrder order, CurrencyCode currency, BigDecimal targetRate) implements LimitOrderIndexEvent {
+
+		public static Indexed of(FxOrder order) {
+			return new Indexed(member(order), order.getTargetCurrency(), order.getTargetRate());
+		}
 	}
 
 	/** 인덱스에서 뺀다: 취소, 체결, 실패 */
-	record Removed(Long orderId, CurrencyCode currency) implements LimitOrderIndexEvent {
+	record Removed(IndexedOrder order, CurrencyCode currency) implements LimitOrderIndexEvent {
+
+		public static Removed of(FxOrder order) {
+			return new Removed(member(order), order.getTargetCurrency());
+		}
 	}
 }

@@ -41,8 +41,7 @@ public class LimitOrderService {
 			Account krwAccount = accountRepository.getReferenceById(krwAccountId);
 			FxOrder order = fxOrderRepository.saveAndFlush(FxOrder.limitBuy(userId, krwAccount, request.targetCurrency(),
 					request.targetRate(), request.krwAmount()));
-			eventPublisher.publishEvent(
-					new LimitOrderIndexEvent.Indexed(order.getId(), order.getTargetCurrency(), order.getTargetRate()));
+			eventPublisher.publishEvent(LimitOrderIndexEvent.Indexed.of(order));
 			return OrderResponse.from(order);
 		});
 	}
@@ -55,7 +54,7 @@ public class LimitOrderService {
 	public OrderResponse cancel(Long userId, Long orderId) {
 		FxOrder order = getOwnedOrder(userId, orderId);
 		order.cancel(Instant.now(clock));
-		eventPublisher.publishEvent(new LimitOrderIndexEvent.Removed(order.getId(), order.getTargetCurrency()));
+		eventPublisher.publishEvent(LimitOrderIndexEvent.Removed.of(order));
 		return OrderResponse.from(order);
 	}
 

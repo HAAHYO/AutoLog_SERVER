@@ -15,15 +15,15 @@ import org.springframework.stereotype.Component;
 public class NoOpLimitOrderIndex implements LimitOrderIndex {
 
 	@Override
-	public void add(Long orderId, CurrencyCode currency, BigDecimal targetRate) {
+	public void add(IndexedOrder order, CurrencyCode currency, BigDecimal targetRate) {
 	}
 
 	@Override
-	public void remove(Long orderId, CurrencyCode currency) {
+	public void remove(IndexedOrder order, CurrencyCode currency) {
 	}
 
 	@Override
-	public List<Long> pollReachable(CurrencyCode currency, BigDecimal appliedRate, int limit) {
+	public List<IndexedOrder> pollReachable(CurrencyCode currency, BigDecimal appliedRate, int limit) {
 		return List.of();
 	}
 }

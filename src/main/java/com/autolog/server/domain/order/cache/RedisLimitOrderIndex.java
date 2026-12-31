@@ -29,21 +29,21 @@ public class RedisLimitOrderIndex implements LimitOrderIndex {
 	private final StringRedisTemplate redisTemplate;
 
 	@Override
-	public void add(Long orderId, CurrencyCode currency, BigDecimal targetRate) {
-		redisTemplate.opsForZSet().add(RedisKeys.buyOrders(currency), orderId.toString(), targetRate.doubleValue());
+	public void add(IndexedOrder order, CurrencyCode currency, BigDecimal targetRate) {
+		redisTemplate.opsForZSet().add(RedisKeys.buyOrders(currency), order.toMember(), targetRate.doubleValue());
 	}
 
 	@Override
-	public void remove(Long orderId, CurrencyCode currency) {
-		redisTemplate.opsForZSet().remove(RedisKeys.buyOrders(currency), orderId.toString());
+	public void remove(IndexedOrder order, CurrencyCode currency) {
+		redisTemplate.opsForZSet().remove(RedisKeys.buyOrders(currency), order.toMember());
 	}
 
 	@Override
 	@SuppressWarnings("unchecked")
-	public List<Long> pollReachable(CurrencyCode currency, BigDecimal appliedRate, int limit) {
+	public List<IndexedOrder> pollReachable(CurrencyCode currency, BigDecimal appliedRate, int limit) {
 		List<String> members = redisTemplate.execute(POLL_REACHABLE, List.of(RedisKeys.buyOrders(currency)),
 				// Double.toString은 같은 double로 정확히 되읽히는 표기를 준다(ZADD가 저장한 score와 같은 기준으로 비교)
 				Double.toString(appliedRate.doubleValue()), String.valueOf(limit));
-		return members == null ? List.of() : members.stream().map(Long::valueOf).toList();
+		return members == null ? List.of() : members.stream().map(IndexedOrder::fromMember).toList();
 	}
 }
