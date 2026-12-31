@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>비즈니스 실패(잔액 부족 등): 재시도해도 같으므로 바로 FAILED로 기록한다(같은 락 안, 새 트랜잭션).</li>
  *   <li>그 밖의 예외(시세 없음, 락 대기 초과, {@code @Version} 충돌, DB 오류): 그대로 던져 컨슈머가 재시도하게 한다.
- *       재시도를 다 쓰면 DLT로 가고, DLT 컨슈머가 {@link #failAfterRetries}로 FAILED를 남긴다.</li>
+ *       재시도를 다 쓰면 인프라 원인은 PENDING으로 두고(재구축이 다시 넣음), 그 밖은 DLT로 가서 DLT 컨슈머가
+ *       {@link #failAfterRetries}로 FAILED를 남긴다({@code OrderMatchedRecoverer}, PRODUCT Q13).</li>
  * </ul>
  */
 @Component
