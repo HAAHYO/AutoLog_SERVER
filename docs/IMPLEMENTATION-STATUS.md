@@ -11,7 +11,7 @@
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 152개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 157개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 인덱스 재구축, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
@@ -125,3 +125,4 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | 13 | 지정가 매칭에서 꺼낸 뒤 `fx-order-matched` 발행이 실패하면 그 주문은 인덱스 재구축(5분) 전까지 매칭되지 않음 | 시세가 목표에 닿아도 최대 5분 늦게 체결될 수 있음(이중 체결은 없음) | 필요해지면 Transactional Outbox나 발행 실패 시 ZADD 되돌리기 |
 | 14 | 지정가 매칭·인덱스 재구축은 단일 스케줄러·인스턴스 전제(재구축 `@Scheduled`). 여러 인스턴스면 재구축이 중복으로 돎 | ZADD가 멱등이라 정합성은 같고 부하만 늘어남 | 다중 인스턴스 배포 때 ShedLock 등 검토 |
 | 15 | FAILED 알림 채널 없음 (PRODUCT ④) | 사용자는 주문 조회로만 실패를 앎 | SSE 사용자 채널이나 이메일 등은 인증(Q8) 뒤에 결정 |
+| 16 | 재시도(2초 × 5회)를 다 쓰면 원인과 관계없이 FAILED (PRODUCT ④ "최종 실패 시 FAILED" 원안대로) | Redis 락 저장소나 DB가 10초 넘게 내려가면, 그 사이 매칭된 주문은 고객 잔액과 무관하게 FAILED(`EXECUTION_RETRY_EXHAUSTED`)가 됨. 시세 없음(R002)만 PENDING으로 되돌림 | 인프라 원인(A006·A007·C004)은 PENDING으로 되돌리고 재구축에 맡길지 결정 필요 (PR #24 셀프 리뷰) |

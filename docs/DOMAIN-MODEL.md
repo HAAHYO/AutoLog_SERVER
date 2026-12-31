@@ -177,8 +177,8 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 
 ```
 1. 시세 틱 (fx-rate-topic) 수신 → Redis 최신 시세 저장 (더 과거·같은 시각 틱은 버림)
-2. 저장에 성공한 틱만 LatestRateUpdated 이벤트 → LimitOrderMatcher (인스턴스가 여럿이면 저장에 성공한 한 곳만 매칭)
-3. 그 기준율의 매수 적용환율로 Lua(ZRANGEBYSCORE + ZREM) → 꺼낸 주문만 진행 (한 번에 100개, 틱당 최대 10번)
+2. SSE 전송(전용 스레드로 넘김) 뒤, 저장에 성공한 틱만 LatestRateUpdated 이벤트 → LimitOrderMatcher (인스턴스가 여럿이면 저장에 성공한 한 곳만 매칭)
+3. 그 기준율의 매수 적용환율로 Lua(ZRANGEBYSCORE + ZREM) → 꺼낸 주문만 진행 (한 번에 100개, 빈 결과가 나오거나 틱당 10번이 될 때까지)
 4. fx-order-matched 발행 (key = 출금 계좌 id → 같은 계좌의 체결은 같은 파티션에서 순서대로)
 5. 체결 컨슈머 (그룹 autolog-execution, LimitOrderExecutionFacade):
      a. 분산 락 획득 (lock:account:{출금 계좌 id}, wait 3초 / lease 10초)
@@ -196,8 +196,10 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
      - 그 밖(락 대기 초과, @Version 충돌, DB 오류): 2초 × 5회 재시도 → fx-order-matched.DLT (같은 파티션 번호)
      - DLT 컨슈머: PENDING이면 FAILED(EXECUTION_RETRY_EXHAUSTED), 이미 종결이면 그대로
      - 읽을 수 없는 메시지: 재시도 없이 DLT → DLT에서도 못 읽으면 ERROR 로그만
-7. 인덱스 정합성: DB의 PENDING 지정가 주문을 앱 시작 때와 5분마다 ZSet에 다시 넣는다 (LimitOrderIndexResync).
-   Redis 재시작, 커밋 뒤 ZADD 실패, 꺼낸 뒤 발행 실패·프로세스 종료를 메운다. 다시 매칭돼도 5-b의 PENDING 검사로 한 번만 체결된다.
+7. 인덱스 정합성 (LimitOrderIndexResync, 앱 시작 때와 5분마다): ZSet 멤버를 먼저 읽고 → DB의 PENDING 지정가 주문을 읽어 →
+   빠진 주문은 통화별로 한 번에 ZADD, DB에 PENDING이 없는 멤버(종결 주문, 형식이 틀린 멤버)는 한 번에 ZREM.
+   Redis 재시작, 커밋 뒤 ZADD·ZREM 실패, 꺼낸 뒤 발행 실패·프로세스 종료를 메운다. 다시 매칭돼도 5-b의 PENDING 검사로 한 번만 체결된다.
+   (인덱스를 먼저 읽어야, 그 사이 새로 등록된 주문을 "DB에 없다"고 지우지 않는다.)
 ```
 
 - 알림(PRODUCT ④ "FAILED + 알림")은 채널이 정해지지 않아 아직 없습니다. 실패는 WARN 로그와 주문 조회 API의 `failureReason`으로 확인합니다.
