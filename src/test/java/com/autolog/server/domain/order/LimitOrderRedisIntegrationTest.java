@@ -3,9 +3,12 @@ package com.autolog.server.domain.order;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.autolog.server.domain.order.cache.IndexedOrder;
 import com.autolog.server.domain.order.cache.LimitOrderIndex;
 import com.autolog.server.domain.order.dto.request.LimitBuyRequest;
 import com.autolog.server.domain.order.facade.LimitOrderFacade;
+import com.autolog.server.domain.order.repository.FxOrderRepository;
+import com.autolog.server.domain.order.scheduler.LimitOrderIndexResync;
 import com.autolog.server.domain.order.service.LimitOrderService;
 import com.autolog.server.global.config.RedisKeys;
 import com.autolog.server.global.exception.BusinessException;
@@ -48,10 +51,16 @@ class LimitOrderRedisIntegrationTest {
 	private LimitOrderFacade limitOrderFacade;
 
 	@Autowired
+	private FxOrderRepository fxOrderRepository;
+
+	@Autowired
 	private LimitOrderService limitOrderService;
 
 	@Autowired
 	private LimitOrderIndex index;
+
+	@Autowired
+	private LimitOrderIndexResync resync;
 
 	@Autowired
 	private AccountLock accountLock;
@@ -75,14 +84,48 @@ class LimitOrderRedisIntegrationTest {
 	void 인덱스는_적용환율_이상을_목표로_한_주문만_한_번씩_꺼낸다() {
 		CurrencyCode currency = CurrencyCode.JPY;
 		redisTemplate.delete(RedisKeys.buyOrders(currency));
-		index.add(1L, currency, new BigDecimal("920.96896"));
-		index.add(2L, currency, new BigDecimal("920.96895999"));
-		index.add(3L, currency, new BigDecimal("950"));
+		index.add(new IndexedOrder(1L, 1L), currency, new BigDecimal("920.96896"));
+		index.add(new IndexedOrder(2L, 1L), currency, new BigDecimal("920.96895999"));
+		index.add(new IndexedOrder(3L, 1L), currency, new BigDecimal("950"));
 
 		// 경계(같음)는 꺼내고, 1e-8 작은 것은 남긴다
-		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100)).containsExactly(1L, 3L);
+		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(1L, 3L);
 		assertThat(index.pollReachable(currency, new BigDecimal("920.96896"), 100)).isEmpty();
-		assertThat(index.pollReachable(currency, new BigDecimal("900"), 100)).containsExactly(2L);
+		assertThat(index.pollReachable(currency, new BigDecimal("900"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(2L);
+	}
+
+	@Test
+	void 옛_형식_멤버는_꺼내면서_버리고_나머지는_돌려준다() {
+		CurrencyCode currency = CurrencyCode.EUR;
+		redisTemplate.delete(RedisKeys.buyOrders(currency));
+		redisTemplate.opsForZSet().add(RedisKeys.buyOrders(currency), "77", 1500.0);
+		index.add(new IndexedOrder(78L, 1L), currency, new BigDecimal("1500"));
+
+		assertThat(index.pollReachable(currency, new BigDecimal("1400"), 100))
+				.extracting(IndexedOrder::orderId).containsExactly(78L);
+		assertThat(redisTemplate.opsForZSet().zCard(RedisKeys.buyOrders(currency))).isZero();
+	}
+
+	@Test
+	void 재구축은_빠진_PENDING_주문을_넣고_종결_주문과_틀린_멤버를_뺀다() {
+		long userId = 9202L;
+		long pending = register(userId, "limit-1", "1210");
+		long cancelled = register(userId, "limit-2", "1220");
+		limitOrderService.cancel(userId, cancelled);
+		Long accountId = fxOrderRepository.findById(pending).orElseThrow().getAccount().getId();
+		String key = RedisKeys.buyOrders(CurrencyCode.USD);
+		// 커밋 뒤 ZADD가 실패한 것처럼 PENDING 주문을 빼고, 취소 뒤 ZREM이 실패한 것처럼 종결 주문과 옛 형식 멤버를 넣는다
+		redisTemplate.opsForZSet().remove(key, new IndexedOrder(pending, accountId).toMember());
+		redisTemplate.opsForZSet().add(key, new IndexedOrder(cancelled, accountId).toMember(), 1220.0);
+		redisTemplate.opsForZSet().add(key, "999999", 1230.0);
+
+		resync.resync();
+
+		assertThat(score(CurrencyCode.USD, pending)).isEqualTo(1210.0);
+		assertThat(score(CurrencyCode.USD, cancelled)).isNull();
+		assertThat(redisTemplate.opsForZSet().score(key, "999999")).isNull();
 	}
 
 	@Test
@@ -112,8 +155,15 @@ class LimitOrderRedisIntegrationTest {
 		assertThat(accountLock.executeWithLock(424242L, () -> "ok")).isEqualTo("ok");
 	}
 
+	private long register(long userId, String key, String targetRate) {
+		return limitOrderFacade.register(userId, key,
+				new LimitBuyRequest(CurrencyCode.USD, new BigDecimal("100000"), new BigDecimal(targetRate))).orderId();
+	}
+
 	private Double score(CurrencyCode currency, long orderId) {
-		return redisTemplate.opsForZSet().score(RedisKeys.buyOrders(currency), Long.toString(orderId));
+		Long accountId = fxOrderRepository.findById(orderId).orElseThrow().getAccount().getId();
+		return redisTemplate.opsForZSet().score(RedisKeys.buyOrders(currency),
+				new IndexedOrder(orderId, accountId).toMember());
 	}
 
 	private static void awaitQuietly(CountDownLatch latch) {

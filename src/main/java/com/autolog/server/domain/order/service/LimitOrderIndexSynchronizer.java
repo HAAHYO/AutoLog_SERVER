@@ -23,9 +23,9 @@ public class LimitOrderIndexSynchronizer {
 	public void onCommitted(LimitOrderIndexEvent event) {
 		try {
 			if (event instanceof LimitOrderIndexEvent.Indexed indexed) {
-				index.add(indexed.orderId(), indexed.currency(), indexed.targetRate());
+				index.add(indexed.order(), indexed.currency(), indexed.targetRate());
 			} else {
-				index.remove(event.orderId(), event.currency());
+				index.remove(event.order(), event.currency());
 			}
 		} catch (DataAccessException e) {
 			log.warn("Failed to update limit order index: {} - {}", event, e.getMessage());

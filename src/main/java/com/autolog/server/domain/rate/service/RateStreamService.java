@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>Redis 저장과 SSE 전송은 따로 순서를 판단한다. 인스턴스가 여럿이면 Redis에는 가장 먼저 도착한 인스턴스만
  * 저장에 성공하지만, SSE는 인스턴스마다 자기 구독자에게 보내야 하기 때문이다.
+ *
+ * <p>Redis 최신 시세를 실제로 바꾼 틱만 {@link LatestRateUpdated}로 알린다(지정가 매칭). 늦게 도착한 과거 틱으로는 매칭하지 않는다.
  *
  * <p>관측 시각이 미래인 틱은 버린다. 한 번 저장되면 그 시각까지 정상 틱이 모두 "과거"로 거부되고,
  * 나이가 음수라 신선도 검사도 통과하기 때문이다. 시계 오차는 {@link #MAX_CLOCK_SKEW}까지 허용한다.
@@ -29,6 +32,7 @@ public class RateStreamService {
 
 	private final LatestRateCache latestRateCache;
 	private final RateSseService rateSseService;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	public void onTick(RateSnapshot snapshot) {
@@ -36,13 +40,19 @@ public class RateStreamService {
 			log.warn("Dropped invalid rate tick: {}", snapshot);
 			return;
 		}
+		boolean saved = false;
 		try {
-			latestRateCache.saveIfNewer(snapshot);
+			saved = latestRateCache.saveIfNewer(snapshot);
 		} catch (DataAccessException e) {
 			// Redis 장애여도 SSE 전송은 계속한다. 체결은 RedisRateProvider가 시세 없음(503)으로 막는다.
 			log.warn("Failed to save latest rate: {} - {}", snapshot.currency(), e.getMessage());
 		}
+		// SSE 전송(전용 스레드에 넘기기만 함)을 매칭보다 먼저 한다. 매칭이 Kafka 발행으로 늦어져도 차트 시세는 밀리지 않는다
 		rateSseService.broadcastIfNewer(snapshot);
+		if (saved) {
+			// 리스너(지정가 매칭)는 자기 예외를 직접 처리한다
+			eventPublisher.publishEvent(new LatestRateUpdated(snapshot));
+		}
 	}
 
 	private boolean isValid(RateSnapshot snapshot) {

@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.RedisConnectionFailureException;
 
 class RateStreamServiceTest {
@@ -23,7 +24,8 @@ class RateStreamServiceTest {
 
 	private final LatestRateCache cache = mock(LatestRateCache.class);
 	private final RateSseService sseService = new RateSseService(cache, new RateSseProperties(Duration.ofMinutes(1), null));
-	private final RateStreamService streamService = new RateStreamService(cache, sseService,
+	private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+	private final RateStreamService streamService = new RateStreamService(cache, sseService, eventPublisher,
 			Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC));
 
 	@Test
@@ -35,6 +37,20 @@ class RateStreamServiceTest {
 		// 통화가 다르면 따로 판단한다
 		assertThat(sseService.broadcastIfNewer(
 				new RateSnapshot(CurrencyCode.JPY, new BigDecimal("905.12"), T0, "TEST"))).isTrue();
+	}
+
+	@Test
+	void Redis_최신_시세를_바꾼_틱만_매칭_이벤트로_알린다() {
+		RateSnapshot newer = usd("1350.10", T0.plusSeconds(2));
+		RateSnapshot older = usd("1350.00", T0.plusSeconds(1));
+		given(cache.saveIfNewer(newer)).willReturn(true);
+		given(cache.saveIfNewer(older)).willReturn(false);
+
+		streamService.onTick(newer);
+		streamService.onTick(older);
+
+		verify(eventPublisher).publishEvent(new LatestRateUpdated(newer));
+		verify(eventPublisher, never()).publishEvent(new LatestRateUpdated(older));
 	}
 
 	@Test
