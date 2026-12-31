@@ -19,3 +19,6 @@ fx:
     provider: configured
   mock-market:
     enabled: false
+  # Redis 없이 돈다. 계좌 락은 JVM 안 락으로 (Testcontainers 테스트는 redisson으로 켠다)
+  lock:
+    provider: local

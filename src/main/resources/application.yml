@@ -64,6 +64,12 @@ fx:
     # seed: 42  # 고정하면 같은 시세 흐름이 재현된다
     volatility: "0.0005"
     max-deviation: "0.05"
+  lock:
+    # redisson: Redis 분산 락(여러 인스턴스) / local: JVM 안 락(단일 인스턴스, 테스트, no-infra)
+    provider: redisson
+    wait-time: PT3S
+    # 고정 lease (watchdog 안 씀). 처리 도중 만료되면 @Version이 막는다
+    lease-time: PT10S
   sse:
     timeout: PT30M
     heartbeat-interval: PT15S

@@ -17,3 +17,5 @@ fx:
     provider: configured
   mock-market:
     enabled: false
+  lock:
+    provider: local

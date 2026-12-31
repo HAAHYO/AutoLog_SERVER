@@ -12,4 +12,9 @@ public final class RedisKeys {
 	public static String latestRate(CurrencyCode currency) {
 		return "fx:rate:" + currency.name();
 	}
+
+	/** 계좌 단위 분산 락 (Redisson) */
+	public static String accountLock(Long accountId) {
+		return "lock:account:" + accountId;
+	}
 }
