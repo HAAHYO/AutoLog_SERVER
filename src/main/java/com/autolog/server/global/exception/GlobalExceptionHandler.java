@@ -5,7 +5,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindingResult;
@@ -75,7 +77,11 @@ public class GlobalExceptionHandler {
 	/** JSON 본문을 받는 엔드포인트에 Content-Type이 없거나 JSON이 아닌 경우. */
 	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
 	public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
-		return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+		ErrorCode errorCode = ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+		// 받을 수 있는 형식을 Accept 헤더로 알려준다(RFC 9110 15.5.16, Spring 기본 처리와 같음)
+		return ResponseEntity.status(errorCode.getStatus())
+				.header(HttpHeaders.ACCEPT, MediaType.toString(e.getSupportedMediaTypes()))
+				.body(ErrorResponse.of(errorCode));
 	}
 
 	/**

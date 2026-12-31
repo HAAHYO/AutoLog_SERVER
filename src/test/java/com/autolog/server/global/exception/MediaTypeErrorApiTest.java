@@ -1,8 +1,10 @@
 package com.autolog.server.global.exception;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +31,7 @@ class MediaTypeErrorApiTest {
 						.header("X-User-Id", 9001).header("Idempotency-Key", "media-1")
 						.contentType(MediaType.TEXT_PLAIN).content("{\"amount\":\"1000\"}"))
 				.andExpect(status().isUnsupportedMediaType())
+				.andExpect(header().string("Accept", containsString(MediaType.APPLICATION_JSON_VALUE)))
 				.andExpect(jsonPath("$.code").value("C005"));
 	}
 

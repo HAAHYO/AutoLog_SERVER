@@ -3,6 +3,7 @@ package com.autolog.server.domain.rate.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.autolog.server.global.money.CurrencyCode;
+import com.autolog.server.global.money.FxRoundingPolicy;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,16 @@ class MockMarketTest {
 			BigDecimal rate = market.next(CurrencyCode.USD);
 			assertThat(rate).isBetween(new BigDecimal("1282.50"), new BigDecimal("1417.50"));
 			assertThat(rate.scale()).isEqualTo(2);
+		}
+	}
+
+	@Test
+	void 시작_시세의_자릿수가_8을_넘어도_틱은_환율_컬럼_자릿수를_지킨다() {
+		MockMarket market = new MockMarket(Map.of(CurrencyCode.USD, new BigDecimal("1350.123456780")),
+				new BigDecimal("0.001"), new BigDecimal("0.05"), 3L);
+
+		for (int i = 0; i < 100; i++) {
+			assertThat(FxRoundingPolicy.fitsRateColumn(market.next(CurrencyCode.USD))).isTrue();
 		}
 	}
 

@@ -3,6 +3,7 @@ package com.autolog.server.domain.rate.service;
 import com.autolog.server.global.exception.BusinessException;
 import com.autolog.server.global.exception.ErrorCode;
 import com.autolog.server.global.money.CurrencyCode;
+import com.autolog.server.global.money.FxRoundingPolicy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.EnumMap;
@@ -11,7 +12,7 @@ import java.util.Random;
 
 /**
  * 가상 시세 제너레이터. 통화마다 시작 시세에서 출발해 정규분포 변동으로 움직이고(random walk),
- * 시작 시세 ±maxDeviation 안에 머문다. 시세의 소수 자릿수는 시작 시세의 자릿수를 따른다.
+ * 시작 시세 ±maxDeviation 안에 머문다. 시세의 소수 자릿수는 시작 시세의 자릿수를 따르되 환율 컬럼 자릿수(8)를 넘지 않는다.
  *
  * <p>스프링 빈이 아니라 순수 객체라서 시드를 주면 테스트에서 같은 흐름을 재현할 수 있다.
  */
@@ -48,7 +49,10 @@ public class MockMarket {
 		BigDecimal moved = currentRates.get(currency).multiply(BigDecimal.ONE.add(change));
 		BigDecimal lower = start.multiply(BigDecimal.ONE.subtract(maxDeviation));
 		BigDecimal upper = start.multiply(BigDecimal.ONE.add(maxDeviation));
-		BigDecimal next = moved.max(lower).min(upper).setScale(start.scale(), RoundingMode.HALF_EVEN);
+		// 시작 시세가 끝에 0을 붙여 소수 8자리를 넘겨도(예: 1350.123456780) 틱은 환율 컬럼 자릿수를 넘지 않게 한다.
+		// 넘으면 RateStreamService가 모든 틱을 버린다(#21).
+		int scale = Math.min(start.scale(), FxRoundingPolicy.RATE_SCALE);
+		BigDecimal next = moved.max(lower).min(upper).setScale(scale, RoundingMode.HALF_EVEN);
 		currentRates.put(currency, next);
 		return next;
 	}
