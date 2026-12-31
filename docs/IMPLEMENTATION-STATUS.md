@@ -1,28 +1,28 @@
 # 구현 현황 — 스펙 vs 코드
 
-> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-12-31 (지정가 주문 등록·취소, 계좌 락)
+> 기능을 추가하거나 바꿀 때마다 이 문서를 함께 갱신합니다. 마지막 갱신: 2026-12-31 (지정가 주문)
 
 ## 현재 있는 것
 
 | 항목 | 위치 | 비고 |
 |------|------|------|
 | Spring Boot 4.2.0 / Java 17 프로젝트 | `build.gradle` | Web MVC, JPA, Validation, Actuator, Lombok — 4.2 유지로 결정 (Q1) |
-| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2. `no-infra`는 Redis·Kafka 없이 고정 시세로 실행 (`local,no-infra`). test와 no-infra는 JVM 안 계좌 락(`fx.lock.provider=local`)을 쓰고 지정가 인덱스를 끈다(`fx.matching.enabled=false`) |
+| 프로필 설정 | `application.yml`, `application-local.yml`, `src/test/resources/application-test.yml` | local은 MySQL(`ddl-auto: update`), test는 H2. `no-infra`는 Redis·Kafka 없이 고정 시세로 실행 (`local,no-infra`). test와 no-infra는 JVM 안 계좌 락(`fx.lock.provider=local`)을 쓰고 지정가 매칭을 끈다(`fx.matching.enabled=false`: 등록·조회·취소만, 체결 없음) |
 | JPA Auditing + `BaseTimeEntity` | `global/config`, `global/entity` | `createdAt`, `updatedAt` (`Instant`, UTC) |
 | 공통 예외 처리 | `global/exception` | `ErrorCode`, `BusinessException`, `ErrorResponse`, `GlobalExceptionHandler` |
 | 헬스 체크 | `GET /actuator/health` | |
-| 테스트 | 127개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
+| 테스트 | 146개: 단위(적용환율, 반올림, 계좌, TxGroup, 매수 계산, Mock Market, 시세 수신·SSE, Redis 시세 신선도, 주문 전이, 매칭, 로컬 락), `@DataJpaTest`(원장, 계좌 유니크, QueryDSL), API 통합(`ExchangeApiTest`, `LimitOrderApiTest`, H2), 체결 통합(`LimitOrderExecutionTest`, H2), MySQL 통합(`ExchangeMySqlIntegrationTest`), Redis·Kafka 통합(`RateStreamingIntegrationTest`, `LimitOrderRedisIntegrationTest`, `LimitOrderPipelineIntegrationTest`) | Testcontainers 테스트는 Docker가 없으면 건너뜀 (로컬 skip, CI 실행) |
 | 원장 핵심 | `global/money`, `domain/account`, `domain/ledger`, `domain/rate/service/AppliedRateCalculator` | HTTP 엔드포인트 없음 (서비스 계층까지) |
 | CI | `.github/workflows/ci.yml` | develop·main 대상 PR과 푸시 시 `./gradlew build`. Docker가 있어서 MySQL 통합 테스트(`ExchangeMySqlIntegrationTest`)도 여기서 돈다 |
 | 로컬 인프라 | `docker-compose.yml` | MySQL 8(호스트 포트 3307), Redis 7.4, Kafka 4.1 KRaft |
-| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x(+ `testcontainers-redis`) — Redis·Kafka는 시세 스트리밍, Redis ZSet은 지정가 인덱스, Redisson은 계좌 락에서 사용. QueryDSL은 아직 안 씀 |
+| 인프라 의존성 | `build.gradle` | Spring Data Redis, Spring Kafka, Redisson 코어 4.8.0, QueryDSL 7.8(OpenFeign), Testcontainers 2.x(+ `testcontainers-redis`) — Redis·Kafka는 시세 스트리밍과 지정가 매칭·체결, Redisson은 계좌 락에서 사용. QueryDSL은 아직 안 씀 |
 | 하네스 | `AGENTS.md`, `CLAUDE.md`, `.claude/` | |
 | 도메인 패키지 | `domain/{rate,account,ledger,order,idempotency}` | 기능별 패키지 구조 |
 | 사용자 식별 (임시) | `global/web/CurrentUserId` | 인증(Q8) 전까지 `X-User-Id` 헤더 |
 | 금액 JSON 직렬화 | `global/config/JacksonConfig` | `BigDecimal` → plain string (#13) |
 | 시세 스트리밍 | `domain/rate/{messaging,cache,scheduler}`, `global/config/{KafkaTopics,RedisKeys,KafkaTopicConfig,SchedulingConfig}` | Mock Market → `fx-rate-topic`(키 = 통화) → 인스턴스별 컨슈머 그룹 → Redis `fx:rate:{CUR}` + SSE. 단일 인스턴스 전제(`@Scheduled`) |
-| 지정가 주문 등록·취소 | `domain/order/{cache,scheduler,facade,service}` | 등록 → (커밋 뒤) ZSet `fx:orders:buy:{CUR}`, 취소 → (커밋 뒤) ZREM, DB 기준 주기 재구축. 매칭·체결은 다음 묶음 |
-| 계좌 락 | `global/lock`, `global/config/RedissonConfig` | 출금 계좌 단위. Redisson(`lock:account:{id}`, wait 3초·lease 10초) 또는 JVM 안 락. 시장가 매수, 충전, 지정가 취소가 잡는다 |
+| 지정가 주문 | `domain/order/{cache,messaging,scheduler,facade,service}`, `global/config/{KafkaConsumerConfig,RedissonConfig}` | 등록 → (커밋 뒤) ZSet `fx:orders:buy:{CUR}` → 최신 시세 갱신마다 매칭 → `fx-order-matched`(키 = 출금 계좌) → 체결 컨슈머(계좌 락 + `@Version`) → COMPLETED / FAILED. 재시도 후 `fx-order-matched.DLT`. 흐름은 `docs/DOMAIN-MODEL.md` "체결 흐름" |
+| 계좌 락 | `global/lock` | 출금 계좌 단위. Redisson(`lock:account:{id}`, wait 3초·lease 10초) 또는 JVM 안 락. 시장가 매수, 충전, 지정가 체결·실패·취소가 같은 락을 잡는다 |
 
 ## API
 
@@ -33,7 +33,7 @@
 | GET | `/api/v1/accounts` | 내 계좌 목록과 잔액 | X-User-Id | 200 |
 | POST | `/api/v1/accounts/deposits` | 모의 충전 (KRW) `{"amount":"50000"}` | X-User-Id, Idempotency-Key | 201 |
 | POST | `/api/v1/orders/market` | 시장가 매수 `{"targetCurrency":"USD","krwAmount":"136500"}` | X-User-Id, Idempotency-Key | 201 |
-| POST | `/api/v1/orders/limit` | 지정가 매수 등록 `{"targetCurrency":"USD","krwAmount":"1000000","targetRate":"1350"}`. KRW는 묶지 않음. (자동 체결은 다음 묶음) | X-User-Id, Idempotency-Key | 201 |
+| POST | `/api/v1/orders/limit` | 지정가 매수 등록 `{"targetCurrency":"USD","krwAmount":"1000000","targetRate":"1350"}`. 적용환율 ≤ 목표환율이면 자동 체결. KRW는 묶지 않음 | X-User-Id, Idempotency-Key | 201 |
 | GET | `/api/v1/orders?cursor=&size=` | 내 주문 목록 (최신순, `size` 기본 20·최대 100, 응답 `nextCursor`가 null이면 마지막 페이지) | X-User-Id | 200 |
 | GET | `/api/v1/orders/{orderId}` | 주문 조회 (시장가·지정가) | X-User-Id | 200 |
 | POST | `/api/v1/orders/{orderId}/cancel` | 지정가 주문 취소 | X-User-Id | 200 |
@@ -57,12 +57,12 @@
 | ② | 적용환율 계산 (스프레드, 우대율) | **구현** (`AppliedRateCalculator`, `FxRoundingPolicy`) | — |
 | ② | 충전 (모의) | **구현** (`POST /api/v1/accounts/deposits`, KRW만) | — |
 | ② | 즉시 환전 (MARKET) | **구현** (`POST /api/v1/orders/market`, 매수만. 시세는 Redis 최신 시세, 10초 신선도 검사 — Q11) | 매도는 Q7 |
-| ③ | 지정가 주문 등록 / 조회 / 취소 (`fx_orders`) | **구현** (매수만, 분할 없음 Q3, 취소만 Q5, hold 없음 Q6) + ZSet 인덱스 | 분할(Q3), 만료(Q5), 매도(Q7) |
-| ③ | ZSet 매칭 엔진 → `fx-order-matched` | 미구현 | Redis, Kafka, ① 시세 |
-| ③ | 체결 컨슈머 | 미구현 | ②, ③, ④ 락 |
+| ③ | 지정가 주문 등록 / 조회 / 취소 (`fx_orders`) | **구현** (매수만, 분할 없음 Q3, 취소만 Q5, hold 없음 Q6) | 분할(Q3), 만료(Q5), 매도(Q7) |
+| ③ | ZSet 매칭 엔진 → `fx-order-matched` | **구현** (`LimitOrderMatcher`, Lua로 원자적 후보 추출, DB 기준 주기 재구축) | — |
+| ③ | 체결 컨슈머 | **구현** (`OrderMatchedListener` → `LimitOrderExecutionFacade`, 적용환율 기준 재판정 Q12) | — |
 | ④ | `idempotency_keys` + `Idempotency-Key` 처리 | **구현** (사용자 범위 키, 실패 응답은 저장 안 함) | 보관 기간·정리(Q10) |
-| ④ | Redisson 계좌 락 + `@Version` | **구현** (`global/lock`, 시장가·충전·취소에 적용) | — |
-| ④ | DLQ, 재시도, FAILED 처리, 알림 | 미구현 | Kafka |
+| ④ | Redisson 계좌 락 + `@Version` | **구현** (`global/lock`, 시장가·충전에도 적용) | — |
+| ④ | DLQ, 재시도, FAILED 처리, 알림 | **구현** (알림 제외. 2초 × 5회 → DLT → FAILED) | 알림 채널 미정 |
 | ④ | 대사(Reconciliation) 쿼리 / API | 쿼리·서비스 **구현** (`LedgerReconciliationService`), API 미구현 | — |
 | — | k6 부하·동시성 테스트 | 미구현 | 위 기능 |
 | — | 회원, 인증 | 미구현 | Q8 |
@@ -121,4 +121,7 @@ Kafka와 Redis 없이도 검증할 수 있는 **원장 핵심**부터 쌓고, �
 | 9 (#10) | 테스트 JVM이 C1 JIT만 씀 (`build.gradle`의 `-XX:TieredStopAtLevel=1`, 2026-12-01) | 지금은 테스트가 짧아 34~38초 → 13~14초로 빨라졌지만, 오래 도는 테스트는 C2 최적화가 없어 더 느려지고 타이밍이 운영 JVM과 달라짐 | 동시성 통합 테스트를 추가할 때 시간을 다시 재고, 느려지면 해당 태스크만 옵션을 빼거나 옵트인 프로퍼티로 바꿈 |
 | 10 | 시세 컨슈머 그룹이 인스턴스 기동마다 무작위(`autolog-rate-<UUID>`) | 모든 인스턴스가 모든 틱을 받기 위한 선택이지만, 재시작마다 고아 그룹이 브로커에 남음(오프셋 보관 기간 7일 뒤 정리). 그룹 목록·lag 모니터링이 지저분해짐 | 모니터링(`chore/monitoring`)이나 다중 인스턴스 배포 때 그룹 없이 파티션을 직접 할당하는 방식(`@TopicPartition`, 오프셋 커밋 안 함)이나 인스턴스 id 고정 그룹으로 바꿈 |
 | 11 | SSE 전송이 전용 스레드 하나에서 순차로 돎 | 느린 클라이언트 하나가 다른 구독자의 시세 전송을 늦출 수 있음(Kafka 컨슈머와 체결 시세 갱신은 막지 않음) | `test/load`에서 k6로 동시 접속을 재 보고, 필요하면 구독자별 대기열로 바꿈 |
-| 12 | `GlobalExceptionHandler`가 `HandlerMethodValidationException`(메서드 파라미터 제약), `MissingPathVariableException`을 따로 처리하지 않음. 파라미터 오류 응답(C001)에 파라미터 이름도 없음 | 주문 조회 API는 파라미터 제약 애노테이션을 쓰지 않고 서비스 가드로 검사해서 영향 없음(타입 불일치는 400). 파라미터 제약을 처음 쓸 때 500이 됨 | 파라미터 제약을 처음 쓰는 API에서 핸들러와 `errors` 필드를 함께 추가 (PR #22 셀프 리뷰) |
+| 12 | `GlobalExceptionHandler`가 `HandlerMethodValidationException`(메서드 파라미터 제약), `MissingPathVariableException`을 따로 처리하지 않음. 파라미터 오류 응답(C001)에 파라미터 이름도 없음 | 주문 조회 API(`feat/limit-order`)는 파라미터 제약 애노테이션을 쓰지 않고 서비스 가드로 검사해서 영향 없음(타입 불일치는 400). 파라미터 제약을 처음 쓸 때 500이 됨 | 파라미터 제약을 처음 쓰는 API에서 핸들러와 `errors` 필드를 함께 추가 (PR #22 셀프 리뷰) |
+| 13 | 지정가 매칭에서 꺼낸 뒤 `fx-order-matched` 발행이 실패하면 그 주문은 인덱스 재구축(5분) 전까지 매칭되지 않음 | 시세가 목표에 닿아도 최대 5분 늦게 체결될 수 있음(이중 체결은 없음) | 필요해지면 Transactional Outbox나 발행 실패 시 ZADD 되돌리기 |
+| 14 | 지정가 매칭·인덱스 재구축은 단일 스케줄러·인스턴스 전제(재구축 `@Scheduled`). 여러 인스턴스면 재구축이 중복으로 돎 | ZADD가 멱등이라 정합성은 같고 부하만 늘어남 | 다중 인스턴스 배포 때 ShedLock 등 검토 |
+| 15 | FAILED 알림 채널 없음 (PRODUCT ④) | 사용자는 주문 조회로만 실패를 앎 | SSE 사용자 채널이나 이메일 등은 인증(Q8) 뒤에 결정 |

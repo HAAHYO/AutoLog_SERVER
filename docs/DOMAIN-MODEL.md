@@ -96,7 +96,7 @@
 
 > 위 표에서 "사용자 계정은 DEBIT이 출금"이라는 부호 관례는 기획 원안(원화 출금 = DEBIT)을 따랐습니다. 회계상 자산 관점과는 반대이므로, 구현할 때 관례를 하나로 확정하고 여기에 적습니다.
 
-## fx_orders (구현됨: 시장가 매수, 지정가 매수 등록·취소)
+## fx_orders (구현됨: 시장가 매수, 지정가 매수)
 
 | 컬럼 | 타입 | 비고 |
 |------|------|------|
@@ -109,12 +109,12 @@
 | target_rate | DECIMAL(19,8) NULL | LIMIT만. MARKET은 NULL |
 | krw_amount | DECIMAL(19,4) | |
 | status | ENUM (MySQL, Hibernate 기본) | PENDING / COMPLETED / FAILED / CANCELLED. **상수를 추가하면 수동 ALTER** (아래) |
-| failure_reason | VARCHAR(50) NULL | FAILED일 때 사유 |
+| failure_reason | VARCHAR(50) NULL | FAILED일 때 사유: `ErrorCode` 이름(`INSUFFICIENT_BALANCE`, `BALANCE_LIMIT_EXCEEDED`, `ORDER_AMOUNT_TOO_SMALL`) 또는 `EXECUTION_RETRY_EXHAUSTED` |
 | base_rate, applied_rate | DECIMAL(19,8) NULL | 체결 시 기준율·적용환율 |
 | spread_rate, preferential_rate | DECIMAL(7,6) NULL | 체결 시 스프레드율·우대율 |
 | rate_source, rate_observed_at | VARCHAR(30), DATETIME(6) NULL | 체결에 쓴 시세의 출처와 관측 시각 |
 | foreign_amount | DECIMAL(19,4) NULL | 받은 외화 |
-| tx_group_id | VARCHAR(36) NULL UNIQUE | 체결 원장 묶음. 같은 주문이 두 번 전기되지 않게 함 |
+| tx_group_id | VARCHAR(36) NULL UNIQUE | 체결 원장 묶음. 시장가는 UUID, 지정가는 `limit-order:{orderId}`(주문당 하나라 기본키가 이중 체결을 막음) |
 | executed_at | DATETIME(6) NULL | 체결 시각 |
 | closed_at | DATETIME(6) NULL | 종결(COMPLETED, FAILED, CANCELLED) 시각. PENDING이면 NULL |
 | version | BIGINT | `@Version` |
@@ -122,7 +122,7 @@
 - 시장가 매수는 한 트랜잭션에서 원장 전기(5줄, 스프레드 수익이 0이면 4줄) → 주문 생성·`complete()`·INSERT 순서로 합니다. 주문 INSERT를 전기 뒤에 두는 이유는, `fx_orders` → `accounts` 외래키의 공유 락이 계좌 UPDATE보다 먼저 걸리면 MySQL 데드락이 나기 때문입니다. 잔액이 부족하면 트랜잭션 전체가 롤백되어 **주문 행이 남지 않습니다**(즉시 주문이라 FAILED를 남기지 않음, 응답 422).
 - 금액 계산은 `MarketBuyCalculator`: 외화 = krwAmount × rateUnit / 적용환율(내림), 포지션 KRW = 외화 × 기준율 / rateUnit(내림), 스프레드 수익 = 나머지.
 - 멱등성 키는 `fx_orders`가 아니라 `idempotency_keys`에서 관리합니다.
-- 지정가 매수: 등록할 때 KRW를 묶지 않고(Q6) PENDING으로 저장합니다. 입금받을 외화 계좌는 등록할 때 미리 엽니다(체결은 요청 밖 컨슈머에서 일어나므로). 체결 조건은 **적용환율 ≤ 목표환율**(같으면 체결, Q12)이고, 판정은 BigDecimal끼리 합니다(`FxOrder.isTargetReached`). 매칭과 체결은 다음 묶음(`feat/limit-order`)입니다.
+- 지정가 매수(`feat/limit-order`): 등록할 때 KRW를 묶지 않고(Q6) PENDING으로 저장합니다. 입금받을 외화 계좌는 등록할 때 미리 엽니다(체결은 요청 밖 컨슈머에서 일어나므로). 체결 조건은 **적용환율 ≤ 목표환율**(같으면 체결, Q12)이고, 판정은 체결 시점의 최신 시세로 BigDecimal끼리 합니다(`FxOrder.isTargetReached`).
 - **기존 MySQL DB에 수동 적용할 SQL** (`ddl-auto: update`는 네이티브 enum 상수 추가를 반영하지 않음. `closed_at` 컬럼과 인덱스는 자동으로 추가됨):
   ```sql
   ALTER TABLE fx_orders MODIFY status enum('PENDING','COMPLETED','FAILED','CANCELLED') NOT NULL;
@@ -134,7 +134,7 @@
 MARKET: 생성과 같은 트랜잭션에서 COMPLETED (실패하면 롤백되어 행이 남지 않음)
 
 LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
-           ├────(체결 최종 실패: 잔액 부족 등)──▶ FAILED
+           ├────(잔액 부족 등, 재시도 소진)───▶ FAILED
            ├────(사용자 취소, Q5)─────────────▶ CANCELLED
            └────(만료)────────────────────────▶ EXPIRED     ← 나중에 (Q5)
 ```
@@ -157,35 +157,44 @@ LIMIT:  PENDING ──(목표환율 도달, 체결 성공)──▶ COMPLETED
 - 처리가 실패해 롤백되면 레코드도 사라집니다. 그래서 실패한 요청(예: 잔액 부족)은 같은 키로 다시 시도할 수 있습니다. **실패 응답은 저장하지 않습니다.**
 - 키 형식은 `[A-Za-z0-9_-]{1,64}`입니다. 헤더가 없거나 형식이 틀리면 400(`I001`)입니다.
 
-## Redis 키 설계 (초안)
+## Redis 키 설계
 
 | 키 | 타입 | 내용 |
 |----|------|------|
 | `fx:rate:{CUR}` | Hash (구현됨) | `baseRate`(문자열), `observedAtMicros`(에포크 마이크로초), `source`. 저장된 관측 시각보다 과거이거나 같은 틱은 Lua 스크립트로 원자적으로 버림 (`LatestRateCache`) |
-| `fx:orders:buy:{CUR}` | ZSet (구현됨) | member = orderId, score = target_rate. 등록 커밋 뒤 `ZADD`, 취소 커밋 뒤 `ZREM`, 앱 시작 때와 5분마다 DB의 PENDING 주문으로 재구축. **매수 조건: 적용환율 ≤ target** → `ZRANGEBYSCORE key {적용환율} +inf` + `ZREM`을 Lua 하나로 (`RedisLimitOrderIndex`) |
+| `fx:orders:buy:{CUR}` | ZSet (구현됨) | member = `{orderId}:{출금 계좌 id}`, score = target_rate. **매수 조건: 적용환율 ≤ target** → `ZRANGEBYSCORE key {적용환율} +inf` + `ZREM`을 Lua 하나로 (`RedisLimitOrderIndex`) |
 | `fx:orders:sell:{CUR}` | ZSet | **매도 조건: 현재환율 ≥ target** → `ZRANGEBYSCORE key -inf {현재환율}` (Q7) |
-| `lock:account:{accountId}` | Redisson lock (구현됨) | 출금 계좌 단위 분산 락. wait 3초, lease 10초 고정(watchdog 안 씀). 시장가 매수, 충전, 지정가 취소가 잡음 |
+| `lock:account:{accountId}` | Redisson lock (구현됨) | 출금 계좌 단위 분산 락. wait 3초, lease 10초 고정(watchdog 안 씀) |
 | `idem:{key}` | String (TTL) | 멱등성 빠른 경로 (DB가 최종 판정) |
 
-> ZSet의 score는 double입니다. 목표환율을 score로 쓰면 비교 정밀도가 double로 떨어지므로, **ZSet은 후보를 거르는 용도로만 쓰고, 체결 직전에 DB의 `BigDecimal` target_rate로 다시 비교**합니다. 자세한 내용은 `kafka-redis-pipeline` 스킬을 참고하세요.
+> ZSet의 score는 double입니다. 목표환율을 score로 쓰면 비교 정밀도가 double로 떨어지므로, **ZSet은 후보를 거르는 용도로만 쓰고, 체결 직전에 DB의 `BigDecimal` target_rate로 다시 비교**합니다. `BigDecimal → double` 변환은 크기 순서를 뒤집지 않으므로(단조) 목표환율 ≥ 적용환율인 주문은 빠짐없이 후보로 나오고, 같은 double로 반올림된 경계 주문만 잘못 섞일 수 있습니다(체결 판정에서 걸러 인덱스에 되돌림). 자세한 내용은 `kafka-redis-pipeline` 스킬을 참고하세요.
 
-## 체결 흐름
+## 체결 흐름 (구현됨)
 
 ```
-1. 시세 틱 (fx-rate-topic) 수신
-2. 신선도 검사 → 오래된 틱이면 무시
-3. ZRANGEBYSCORE로 후보 추출 → ZREM으로 원자적 선점 (ZREM 반환값이 1인 쪽만 진행)
-4. fx-order-matched 발행 (key = accountId → 같은 계좌의 이벤트는 순서가 보장됨)
-5. Execution Consumer:
-     a. 분산 락 획득 (lock:account:{id}, waitTime/leaseTime 명시)
-     b. 트랜잭션 시작
-        - 주문 조회: 이미 PENDING이 아니면 skip (멱등 컨슈머)
-        - DB target_rate와 현재 적용환율을 BigDecimal로 재검증
-        - 계좌 잔액 검사 → debit/credit (@Version)
-        - ledger_entries 기록 (tx_group, 균형 검증)
+1. 시세 틱 (fx-rate-topic) 수신 → Redis 최신 시세 저장 (더 과거·같은 시각 틱은 버림)
+2. 저장에 성공한 틱만 LatestRateUpdated 이벤트 → LimitOrderMatcher (인스턴스가 여럿이면 저장에 성공한 한 곳만 매칭)
+3. 그 기준율의 매수 적용환율로 Lua(ZRANGEBYSCORE + ZREM) → 꺼낸 주문만 진행 (한 번에 100개, 틱당 최대 10번)
+4. fx-order-matched 발행 (key = 출금 계좌 id → 같은 계좌의 체결은 같은 파티션에서 순서대로)
+5. 체결 컨슈머 (그룹 autolog-execution, LimitOrderExecutionFacade):
+     a. 분산 락 획득 (lock:account:{출금 계좌 id}, wait 3초 / lease 10초)
+     b. 트랜잭션 (LimitOrderExecutionService, 다른 빈)
+        - 주문 조회: PENDING이 아니면 SKIPPED (멱등 컨슈머)
+        - 체결 시점 최신 시세(10초 신선도)로 적용환율 계산 → 목표환율과 BigDecimal 비교
+            · 시세 없음(R002)          → PENDING 그대로, 커밋 뒤 ZSet에 되돌림 (DEFERRED)
+            · 적용환율 > 목표환율      → PENDING 그대로, 커밋 뒤 ZSet에 되돌림 (NOT_REACHED)
+        - 원장 전기 (tx_group = limit-order:{orderId}, 5줄, 균형 검증) + 잔액 갱신(@Version)
         - 주문 COMPLETED
      c. 커밋
-     d. 락 해제   ← 반드시 커밋 "후"
-6. 일시 오류 → 재시도 → DLQ. 최종 실패 → 주문 FAILED + 알림
-   (선점했는데 체결하지 못한 주문은 ZSet에 재등록할지, FAILED로 둘지 정책으로 정함)
+     d. 락 해제   ← 커밋 "후"
+6. 실패 분류
+     - 잔액 부족·잔액 한도·금액 너무 작음: 재시도 없이 같은 락 안 새 트랜잭션에서 FAILED(사유 = ErrorCode 이름)
+     - 그 밖(락 대기 초과, @Version 충돌, DB 오류): 2초 × 5회 재시도 → fx-order-matched.DLT (같은 파티션 번호)
+     - DLT 컨슈머: PENDING이면 FAILED(EXECUTION_RETRY_EXHAUSTED), 이미 종결이면 그대로
+     - 읽을 수 없는 메시지: 재시도 없이 DLT → DLT에서도 못 읽으면 ERROR 로그만
+7. 인덱스 정합성: DB의 PENDING 지정가 주문을 앱 시작 때와 5분마다 ZSet에 다시 넣는다 (LimitOrderIndexResync).
+   Redis 재시작, 커밋 뒤 ZADD 실패, 꺼낸 뒤 발행 실패·프로세스 종료를 메운다. 다시 매칭돼도 5-b의 PENDING 검사로 한 번만 체결된다.
 ```
+
+- 알림(PRODUCT ④ "FAILED + 알림")은 채널이 정해지지 않아 아직 없습니다. 실패는 WARN 로그와 주문 조회 API의 `failureReason`으로 확인합니다.
+- 시장가 매수와 충전도 같은 계좌 락을 잡습니다(즉시 환전과 지정가 체결이 동시에 실행되어 잔액이 음수가 되는 것을 막음).
